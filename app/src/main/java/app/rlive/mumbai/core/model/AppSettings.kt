@@ -1,9 +1,16 @@
 package app.rlive.mumbai.core.model
 
 enum class AppTheme(val key: String, val label: String) {
+    SYSTEM_DEFAULT("system_default", "System Default"),
+    DISCORD_DARK("discord_dark", "Discord Dark"),
+    DISCORD_LIGHT("discord_light", "Discord Light"),
     LIGHT_GLASS("light_glass", "Liquid Glass Light"),
-    DARK_GLASS("dark_glass", "Liquid Glass Dark"),
-    DISCORD_DARK("discord_dark", "Discord Dark Glass");
+    DARK_GLASS("dark_glass", "Liquid Glass Dark");
+
+    fun resolveEffective(isSystemDark: Boolean): AppTheme = when (this) {
+        SYSTEM_DEFAULT -> if (isSystemDark) DISCORD_DARK else DISCORD_LIGHT
+        else -> this
+    }
 
     companion object {
         fun fromKey(key: String?): AppTheme =
@@ -52,5 +59,6 @@ data class UserPreferences(
     val depthLevel: DepthLevel = DepthLevel.BALANCED,
     val language: AppLanguage = AppLanguage.ENGLISH,
     val notificationsEnabled: Boolean = true,
-    val shareAnonymousCrowdReports: Boolean = false
+    val shareAnonymousCrowdReports: Boolean = false,
+    val gpsSharingConsentGranted: Boolean = false
 )

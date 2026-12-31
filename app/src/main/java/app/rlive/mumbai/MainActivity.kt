@@ -9,6 +9,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -32,7 +33,9 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val prefs by viewModel.preferences.collectAsState()
-            val isLight = prefs.theme == AppTheme.LIGHT_GLASS
+            val systemDark = isSystemInDarkTheme()
+            val effective = prefs.theme.resolveEffective(systemDark)
+            val isLight = effective == AppTheme.LIGHT_GLASS || effective == AppTheme.DISCORD_LIGHT
 
             LaunchedEffect(isLight) {
                 val style = if (isLight) {
@@ -54,13 +57,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
-        viewModel.stopTracking()
+        viewModel.onAppBackgrounded()
     }
 
-    /**
-     * Politely requests 120Hz display mode when supported by device/OS (e.g., Vivo V70 Elite),
-     * without forcing or assuming the OS permits it.
-     */
     private fun requestHighRefreshRateIfSupported() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             val currentDisplay: Display? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {

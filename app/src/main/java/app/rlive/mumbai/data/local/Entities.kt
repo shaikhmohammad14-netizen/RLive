@@ -55,7 +55,7 @@ data class FavouriteStationEntity(
 
 @Entity(tableName = "saved_journeys")
 data class SavedJourneyEntity(
-    @PrimaryKey val id: String, // "fromId->toId"
+    @PrimaryKey val id: String,
     val fromStationId: String,
     val toStationId: String,
     val label: String,
@@ -66,7 +66,7 @@ data class SavedJourneyEntity(
 data class RecentSearchEntity(
     @PrimaryKey val id: String,
     val fromStationId: String,
-    val toStationId: String?, // null if single station search
+    val toStationId: String?,
     val queryLabel: String,
     val searchedAtMs: Long
 )
@@ -79,5 +79,19 @@ data class CrowdReportEntity(
     val stationName: String,
     val condition: String,
     val note: String,
+    val reportedAtMs: Long
+)
+
+@Entity(tableName = "community_gps_pings")
+data class CommunityGpsPingEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val sessionHash: String,
+    val lineId: String,
+    val trainNumber: String?,
+    val nearestStationId: String,
+    val nearestStationName: String,
+    val lat: Double,
+    val lon: Double,
+    val accuracyMeters: Float,
     val reportedAtMs: Long
 )

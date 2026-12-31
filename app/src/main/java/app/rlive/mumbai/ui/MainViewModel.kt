@@ -5,8 +5,10 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.rlive.mumbai.RLiveApp
 import app.rlive.mumbai.core.locale.AppLocaleHelper
+import app.rlive.mumbai.core.model.ActiveTrain
 import app.rlive.mumbai.core.model.AppLanguage
 import app.rlive.mumbai.core.model.AppTheme
+import app.rlive.mumbai.core.model.CommunityGpsPing
 import app.rlive.mumbai.core.model.CrowdReport
 import app.rlive.mumbai.core.model.DepthLevel
 import app.rlive.mumbai.core.model.DeviceLocationState
@@ -14,6 +16,7 @@ import app.rlive.mumbai.core.model.FeedFreshness
 import app.rlive.mumbai.core.model.GradientIntensity
 import app.rlive.mumbai.core.model.Interchange
 import app.rlive.mumbai.core.model.JourneyOption
+import app.rlive.mumbai.core.model.LiveSharingState
 import app.rlive.mumbai.core.model.ServiceNotice
 import app.rlive.mumbai.core.model.Station
 import app.rlive.mumbai.core.model.TrainDeparture
@@ -25,18 +28,22 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.util.UUID
 
 class RLiveViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as RLiveApp
     private val repo = app.container.repository
     private val prefs = app.container.preferencesStore
+    private val networkMonitor = app.container.networkMonitor
     val trackingEngine = app.container.trackingEngine
 
     val preferences: StateFlow<UserPreferences> = prefs.preferencesFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, UserPreferences())
 
+    val isOnline: StateFlow<Boolean> = networkMonitor.isOnline
     val isReady: StateFlow<Boolean> = repo.isReady
     val stations: StateFlow<List<Station>> = repo.stations
     val lines: StateFlow<List<TransitLine>> = repo.lines
@@ -56,6 +63,9 @@ class RLiveViewModel(application: Application) : AndroidViewModel(application) {
     val crowdReports: StateFlow<List<CrowdReport>> = repo.crowdReports
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val communityGpsPings: StateFlow<List<CommunityGpsPing>> = repo.recentCommunityGpsPings
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     private val _fromStation = MutableStateFlow<Station?>(null)
     val fromStation: StateFlow<Station?> = _fromStation.asStateFlow()
 
@@ -71,8 +81,14 @@ class RLiveViewModel(application: Application) : AndroidViewModel(application) {
     private val _selectedJourney = MutableStateFlow<JourneyOption?>(null)
     val selectedJourney: StateFlow<JourneyOption?> = _selectedJourney.asStateFlow()
 
-    private val _liveLineFilter = MutableStateFlow("WR")
+    private val _liveLineFilter = MutableStateFlow("ALL")
     val liveLineFilter: StateFlow<String> = _liveLineFilter.asStateFlow()
+
+    private val _liveTrainQuery = MutableStateFlow("")
+    val liveTrainQuery: StateFlow<String> = _liveTrainQuery.asStateFlow()
+
+    private val _activeTrains = MutableStateFlow<List<ActiveTrain>>(emptyList())
+    val activeTrains: StateFlow<List<ActiveTrain>> = _activeTrains.asStateFlow()
 
     private val _liveStation = MutableStateFlow<Station?>(null)
     val liveStation: StateFlow<Station?> = _liveStation.asStateFlow()
@@ -80,8 +96,14 @@ class RLiveViewModel(application: Application) : AndroidViewModel(application) {
     private val _liveDepartures = MutableStateFlow<List<TrainDeparture>>(emptyList())
     val liveDepartures: StateFlow<List<TrainDeparture>> = _liveDepartures.asStateFlow()
 
+    private val _sharingState = MutableStateFlow(LiveSharingState())
+    val sharingState: StateFlow<LiveSharingState> = _sharingState.asStateFlow()
+
     private val _isRefreshingFeed = MutableStateFlow(false)
     val isRefreshingFeed: StateFlow<Boolean> = _isRefreshingFeed.asStateFlow()
+
+    private val _liveErrorMessage = MutableStateFlow<String?>(null)
+    val liveErrorMessage: StateFlow<String?> = _liveErrorMessage.asStateFlow()
 
     private val _lastNoticeMessage = MutableStateFlow<String?>(null)
     val lastNoticeMessage: StateFlow<String?> = _lastNoticeMessage.asStateFlow()
@@ -95,16 +117,17 @@ class RLiveViewModel(application: Application) : AndroidViewModel(application) {
     init {
         viewModelScope.launch {
             repo.ensureInitialized()
-            // Default live board station to Dadar (WR) — real central hub
             val defaultLive = repo.getStationById("DDR") ?: repo.stations.value.firstOrNull()
             _liveStation.value = defaultLive
+            val consent = prefs.preferencesFlow.first().gpsSharingConsentGranted
+            _sharingState.value = _sharingState.value.copy(hasConsent = consent)
             refreshLiveDepartures()
+            refreshActiveTrains()
             trackingEngine.refreshSnapshot()
         }
     }
 
     fun getServiceNotices(): List<ServiceNotice> = repo.getServiceNotices()
-
     fun getStationById(id: String): Station? = repo.getStationById(id)
     fun getLineById(id: String): TransitLine? = repo.getLineById(id)
 
@@ -148,6 +171,7 @@ class RLiveViewModel(application: Application) : AndroidViewModel(application) {
         _acOnlyFilter.value = enabled
         recomputeRoutes()
         refreshLiveDepartures()
+        refreshActiveTrains()
     }
 
     fun recomputeRoutes(recordRecent: Boolean = false) {
@@ -190,39 +214,158 @@ class RLiveViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectLiveLine(lineId: String) {
         _liveLineFilter.value = lineId
-        val lineStation = stations.value.firstOrNull { lineId in it.lines }
-        if (_liveStation.value == null || lineId !in _liveStation.value!!.lines) {
-            _liveStation.value = lineStation
+        if (lineId != "ALL") {
+            if (_liveStation.value == null || lineId !in _liveStation.value!!.lines) {
+                _liveStation.value = stations.value.firstOrNull { lineId in it.lines }
+            }
+            _sharingState.value = _sharingState.value.copy(selectedLineId = lineId)
         }
         refreshLiveDepartures()
+        refreshActiveTrains()
+    }
+
+    fun setLiveTrainQuery(query: String) {
+        _liveTrainQuery.value = query
+        refreshActiveTrains()
     }
 
     fun selectLiveStation(station: Station) {
         _liveStation.value = station
-        if (station.lines.isNotEmpty() && _liveLineFilter.value !in station.lines) {
-            _liveLineFilter.value = station.lines.first()
-        }
         refreshLiveDepartures()
     }
 
     fun refreshLiveDepartures() {
         val st = _liveStation.value ?: return
+        val filter = _liveLineFilter.value.takeIf { it != "ALL" }
         _liveDepartures.value = repo.getUpcomingDepartures(
             stationId = st.id,
-            lineFilter = _liveLineFilter.value,
+            lineFilter = filter,
             acOnly = _acOnlyFilter.value,
             limit = 16
         )
+    }
+
+    fun refreshActiveTrains() {
+        viewModelScope.launch {
+            try {
+                _liveErrorMessage.value = null
+                val list = repo.getActiveHybridTrains(
+                    lineFilter = _liveLineFilter.value,
+                    query = _liveTrainQuery.value,
+                    acOnly = _acOnlyFilter.value,
+                    limit = 50
+                )
+                _activeTrains.value = list
+            } catch (e: Exception) {
+                _liveErrorMessage.value = "Could not refresh timetable estimates: ${e.message ?: "unexpected error"}"
+            }
+        }
     }
 
     fun refreshFeedStatus() {
         if (_isRefreshingFeed.value) return
         viewModelScope.launch {
             _isRefreshingFeed.value = true
-            val f = repo.refreshFeedStatus()
-            _isRefreshingFeed.value = false
-            _lastNoticeMessage.value = "Feed checked (${f.gtfsVersion}). Live GPS feed: ${f.liveFeedStatus.displayLabel}."
-            refreshLiveDepartures()
+            _liveErrorMessage.value = null
+            try {
+                if (isOnline.value) {
+                    val f = repo.refreshFeedStatus()
+                    _lastNoticeMessage.value = "Checked (${f.gtfsVersion}) • Official GPS: Tracking Unavailable"
+                } else {
+                    _lastNoticeMessage.value = "Offline — showing cached timetables & local Community GPS"
+                }
+            } catch (e: Exception) {
+                _liveErrorMessage.value = "Offline or unreachable feed. Using cached data."
+            } finally {
+                _isRefreshingFeed.value = false
+                refreshLiveDepartures()
+                refreshActiveTrains()
+            }
+        }
+    }
+
+    // Voluntary Passenger GPS Sharing (strictly opt-in!)
+    fun setGpsSharingConsent(granted: Boolean) {
+        viewModelScope.launch {
+            prefs.setGpsSharingConsent(granted)
+            _sharingState.value = _sharingState.value.copy(
+                hasConsent = granted,
+                statusMessage = if (granted) "Consent granted. You can start voluntary GPS sharing."
+                else "Consent revoked. Sharing stopped."
+            )
+            if (!granted) {
+                stopVoluntaryGpsSharing()
+            }
+        }
+    }
+
+    fun updateSharingTarget(lineId: String, trainNumber: String) {
+        _sharingState.value = _sharingState.value.copy(
+            selectedLineId = lineId,
+            selectedTrainNumber = trainNumber
+        )
+    }
+
+    fun startVoluntaryGpsSharing(lineId: String, trainNumber: String) {
+        if (!_sharingState.value.hasConsent && !preferences.value.gpsSharingConsentGranted) {
+            _lastNoticeMessage.value = "Please review and accept GPS sharing consent first."
+            return
+        }
+        if (!trackingEngine.hasLocationPermission()) {
+            _lastNoticeMessage.value = "Location permission required to share voluntary GPS."
+            return
+        }
+
+        val sessionHash = UUID.randomUUID().toString().replace("-", "").take(12)
+        _sharingState.value = _sharingState.value.copy(
+            isSharing = true,
+            hasConsent = true,
+            selectedLineId = lineId,
+            selectedTrainNumber = trainNumber.trim(),
+            sessionHash = sessionHash,
+            statusMessage = "Sharing locally (anonymized #$sessionHash). Waiting for accurate GPS fix (≤150m)…"
+        )
+
+        trackingEngine.setSharingCallback { lat, lon, acc, timeMs ->
+            val current = _sharingState.value
+            if (!current.isSharing) return@setSharingCallback
+            viewModelScope.launch {
+                val ping = repo.recordCommunityGpsPing(
+                    sessionHash = current.sessionHash,
+                    lineId = current.selectedLineId,
+                    trainNumber = current.selectedTrainNumber.takeIf { it.isNotBlank() },
+                    lat = lat,
+                    lon = lon,
+                    accuracyMeters = acc,
+                    reportedAtMs = timeMs
+                )
+                if (ping != null) {
+                    _sharingState.value = _sharingState.value.copy(
+                        pingsRecorded = current.pingsRecorded + 1,
+                        lastAcceptedMs = timeMs,
+                        statusMessage = "Accepted fix near ${ping.nearestStationName} (±${acc.toInt()} m) • stored locally"
+                    )
+                    refreshActiveTrains()
+                }
+            }
+        }
+        trackingEngine.startUpdates(batterySaverInterval = true)
+        _lastNoticeMessage.value = "Voluntary GPS sharing started for $lineId"
+    }
+
+    fun stopVoluntaryGpsSharing() {
+        trackingEngine.setSharingCallback(null)
+        _sharingState.value = _sharingState.value.copy(
+            isSharing = false,
+            statusMessage = "Sharing stopped. No location is recorded."
+        )
+    }
+
+    fun clearCommunityGpsPings() {
+        viewModelScope.launch {
+            repo.clearCommunityGpsPings()
+            refreshActiveTrains()
+            _lastNoticeMessage.value = "Local Community GPS observations cleared"
         }
     }
 
@@ -261,14 +404,20 @@ class RLiveViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onLocationPermissionChanged() {
-        trackingEngine.startUpdates()
+        trackingEngine.startUpdates(batterySaverInterval = true)
     }
 
     fun startTrackingIfPermitted() {
-        if (trackingEngine.hasLocationPermission()) trackingEngine.startUpdates()
+        if (trackingEngine.hasLocationPermission()) {
+            trackingEngine.startUpdates(batterySaverInterval = true)
+        }
     }
 
-    fun stopTracking() {
+    fun onAppBackgrounded() {
+        // Never track passengers silently in the background
+        if (_sharingState.value.isSharing) {
+            stopVoluntaryGpsSharing()
+        }
         trackingEngine.stopUpdates()
     }
 

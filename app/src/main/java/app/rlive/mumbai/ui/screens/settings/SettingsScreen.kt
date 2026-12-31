@@ -125,9 +125,30 @@ fun SettingsScreen(
                 Spacer(Modifier.height(10.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     ThemeOptionRow(
+                        label = "System Default",
+                        subtitle = "Follows Android Dark/Light mode (Discord themes)",
+                        swatch = Color(0xFF4752C4),
+                        selected = prefs.theme == AppTheme.SYSTEM_DEFAULT,
+                        onClick = { viewModel.setTheme(AppTheme.SYSTEM_DEFAULT) }
+                    )
+                    ThemeOptionRow(
+                        label = "Discord Dark",
+                        subtitle = "Charcoal glass with #5865F2 blurple accent",
+                        swatch = Color(0xFF1E1F22),
+                        selected = prefs.theme == AppTheme.DISCORD_DARK,
+                        onClick = { viewModel.setTheme(AppTheme.DISCORD_DARK) }
+                    )
+                    ThemeOptionRow(
+                        label = "Discord Light",
+                        subtitle = "Crisp #F2F3F5 surface, #FFFFFF cards, #5865F2 primary",
+                        swatch = Color(0xFFF2F3F5),
+                        selected = prefs.theme == AppTheme.DISCORD_LIGHT,
+                        onClick = { viewModel.setTheme(AppTheme.DISCORD_LIGHT) }
+                    )
+                    ThemeOptionRow(
                         label = stringResource(R.string.theme_light_glass),
                         subtitle = "Pearl white & silver frosted glass",
-                        swatch = Color(0xFFF1F5F9),
+                        swatch = Color(0xFFE3E8F0),
                         selected = prefs.theme == AppTheme.LIGHT_GLASS,
                         onClick = { viewModel.setTheme(AppTheme.LIGHT_GLASS) }
                     )
@@ -138,20 +159,12 @@ fun SettingsScreen(
                         selected = prefs.theme == AppTheme.DARK_GLASS,
                         onClick = { viewModel.setTheme(AppTheme.DARK_GLASS) }
                     )
-                    ThemeOptionRow(
-                        label = stringResource(R.string.theme_discord_glass),
-                        subtitle = "Charcoal glass with #5865F2 blurple accent",
-                        swatch = Color(0xFF5865F2),
-                        selected = prefs.theme == AppTheme.DISCORD_DARK,
-                        onClick = { viewModel.setTheme(AppTheme.DISCORD_DARK) }
-                    )
                 }
 
                 Spacer(Modifier.height(14.dp))
                 ThinGlassDivider()
                 Spacer(Modifier.height(10.dp))
 
-                // Ambient Gradient (optional effect, NOT a 4th theme)
                 SettingToggleRow(
                     title = stringResource(R.string.ambient_gradient),
                     subtitle = "Optional theme-adaptive glow layer",
@@ -218,7 +231,7 @@ fun SettingsScreen(
             }
         }
 
-        // APPLICATION
+        // APPLICATION & PRIVACY
         item {
             SectionHeader(title = stringResource(R.string.settings_application))
             Spacer(Modifier.height(8.dp))
@@ -239,6 +252,17 @@ fun SettingsScreen(
                 }
 
                 Spacer(Modifier.height(14.dp))
+                ThinGlassDivider()
+                Spacer(Modifier.height(10.dp))
+
+                SettingToggleRow(
+                    title = "Voluntary GPS Sharing Consent",
+                    subtitle = "Opt-in anonymized session pings on Live tab (≤150m, local only)",
+                    checked = prefs.gpsSharingConsentGranted,
+                    onCheckedChange = { viewModel.setGpsSharingConsent(it) }
+                )
+
+                Spacer(Modifier.height(12.dp))
                 ThinGlassDivider()
                 Spacer(Modifier.height(10.dp))
 
@@ -265,7 +289,7 @@ fun SettingsScreen(
                             color = c.textPrimary
                         )
                         Text(
-                            text = if (deviceLoc.hasPermission) "Granted (used for nearby stations & map)" else "Not granted",
+                            text = if (deviceLoc.hasPermission) "Granted (nearby stations, map & voluntary GPS)" else "Not granted",
                             style = MaterialTheme.typography.bodySmall,
                             color = c.textSecondary
                         )
@@ -347,19 +371,21 @@ fun SettingsScreen(
             title = { Text("About RLive v${BuildConfig.VERSION_NAME}") },
             text = {
                 Text(
-                    text = "RLive is a free, ad-free Mumbai rail and metro commuter app.\n\n" +
-                        "Verified Data Sources & Attributions:\n" +
-                        "• Suburban Timetables: TracksideTransport Mumbai-Suburban-Rail-GTFS (community-maintained, unofficial, msr-20261128.6), derived from Western & Central Railway public time tables.\n" +
-                        "• Coordinates & Maps: © OpenStreetMap contributors (ODbL 1.0) via MapLibre GL & OpenFreeMap.\n" +
-                        "• Fare Estimates: Railway Board CC 24/2025, CC 77/2012 (MUTP), CC 11/2022 (5% GST).\n" +
-                        "• Line colors & metadata: Wikipedia contributors (CC BY-SA 4.0).\n\n" +
-                        "Unavailable Live Integrations:\n" +
-                        "No free, open real-time train GPS API is currently published by Central Railway, Western Railway, MMOPL, MMMOCL, or MMRCL. RLive never fabricates live positions.",
+                    text = "RLive v${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE}) is a free, ad-free Mumbai rail and metro app.\n\n" +
+                        "Hybrid Tracking Architecture:\n" +
+                        "• Verified GPS: Only shown if an official open railway API supplies live coordinates.\n" +
+                        "• Community GPS: Voluntary, anonymized passenger GPS observations (≤150m accuracy, 15 min expiry).\n" +
+                        "• Estimated Location: Real GTFS timetable interpolation between consecutive OSM stations.\n" +
+                        "• Tracking Unavailable: Honestly shown when no live or timetable data exists.\n\n" +
+                        "Sources:\n" +
+                        "• TracksideTransport Mumbai-Suburban-Rail-GTFS (msr-20261128.6).\n" +
+                        "• © OpenStreetMap contributors (ODbL 1.0), MapLibre GL, OpenFreeMap.\n" +
+                        "• Railway Board CC 24/2025, CC 77/2012, CC 11/2022.",
                     style = MaterialTheme.typography.bodySmall
                 )
             },
             confirmButton = {
-                TextButton(onClick = { showAbout = false }) { Text("OK", color = c.textPrimary) }
+                TextButton(onClick = { showAbout = false }) { Text("OK", color = c.accentText) }
             }
         )
     }
@@ -373,16 +399,15 @@ fun SettingsScreen(
             title = { Text("Privacy Information") },
             text = {
                 Text(
-                    text = "• Completely free with zero ads, zero ad SDKs, and zero hidden tracking.\n" +
-                        "• Favourite stations, saved journeys, recent searches, and voluntary crowd reports stay locally on your device in Room storage.\n" +
-                        "• Location permission is optional and used only to show nearby stations and your position on the map.\n" +
-                        "• Cellular tower info is subject to Android OS privacy restrictions and never leaves your device.\n" +
-                        "• No API keys or personal credentials are embedded or transmitted.",
+                    text = "• Completely free with zero ads, zero ad SDKs, and zero unauthorized tracking.\n" +
+                        "• Voluntary GPS sharing is strictly opt-in, stops when you tap Stop or leave the app, uses a random session hash (no PII/IMEI), and rejects fixes worse than ±150m.\n" +
+                        "• Community GPS pings expire after 15 minutes and stay local on your device until an authorized backend is configured.\n" +
+                        "• Favourites, saved journeys, searches, and crowd reports stay locally in Room storage.",
                     style = MaterialTheme.typography.bodySmall
                 )
             },
             confirmButton = {
-                TextButton(onClick = { showPrivacy = false }) { Text("OK", color = c.textPrimary) }
+                TextButton(onClick = { showPrivacy = false }) { Text("OK", color = c.accentText) }
             }
         )
     }
@@ -400,12 +425,12 @@ private fun ThemeOptionRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(14.dp))
             .background(if (selected) c.accent.copy(alpha = 0.14f) else c.inputFill)
             .border(
                 width = if (selected) 1.5.dp else 1.dp,
                 color = if (selected) c.accent else c.glassBorder,
-                shape = RoundedCornerShape(16.dp)
+                shape = RoundedCornerShape(14.dp)
             )
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),

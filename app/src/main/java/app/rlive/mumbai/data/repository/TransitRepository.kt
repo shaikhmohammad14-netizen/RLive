@@ -1,6 +1,8 @@
 package app.rlive.mumbai.data.repository
 
+import app.rlive.mumbai.core.model.ActiveTrain
 import app.rlive.mumbai.core.model.AppLanguage
+import app.rlive.mumbai.core.model.CommunityGpsPing
 import app.rlive.mumbai.core.model.CrowdReport
 import app.rlive.mumbai.core.model.FeedFreshness
 import app.rlive.mumbai.core.model.Interchange
@@ -8,9 +10,11 @@ import app.rlive.mumbai.core.model.JourneyOption
 import app.rlive.mumbai.core.model.LiveStatus
 import app.rlive.mumbai.core.model.ServiceNotice
 import app.rlive.mumbai.core.model.Station
+import app.rlive.mumbai.core.model.TrackingSourceType
 import app.rlive.mumbai.core.model.TrainDeparture
 import app.rlive.mumbai.core.model.TransitLine
 import app.rlive.mumbai.core.util.GeoUtils
+import app.rlive.mumbai.data.local.CommunityGpsPingEntity
 import app.rlive.mumbai.data.local.CrowdReportEntity
 import app.rlive.mumbai.data.local.FavouriteStationEntity
 import app.rlive.mumbai.data.local.InterchangeEntity
@@ -66,12 +70,14 @@ class TransitRepository(
     private var timetableEngine: TimetableEngine? = null
     private var journeyPlanner: JourneyPlannerEngine? = null
     private var fareCalculator: FareCalculator? = null
+    private var stationMapCache: Map<String, Station> = emptyMap()
 
     val favouriteStationIds: Flow<Set<String>> =
         dao.observeFavouriteStationIds().map { it.toSet() }
 
     val savedJourneys: Flow<List<SavedJourneyEntity>> = dao.observeSavedJourneys()
     val recentSearches: Flow<List<RecentSearchEntity>> = dao.observeRecentSearches()
+
     val crowdReports: Flow<List<CrowdReport>> = dao.observeCrowdReports().map { list ->
         list.map {
             CrowdReport(
@@ -85,6 +91,11 @@ class TransitRepository(
             )
         }
     }
+
+    val recentCommunityGpsPings: Flow<List<CommunityGpsPing>> =
+        dao.observeRecentGpsPings(System.currentTimeMillis() - COMMUNITY_TTL_MS).map { list ->
+            list.map { it.toDomain() }
+        }
 
     suspend fun ensureInitialized() {
         if (_isReady.value) return
@@ -105,8 +116,9 @@ class TransitRepository(
                     }
                 }
 
-                // Prune crowd reports older than 24 hours
-                dao.pruneOldCrowdReports(System.currentTimeMillis() - 24 * 3600_000L)
+                val now = System.currentTimeMillis()
+                dao.pruneOldCrowdReports(now - 24 * 3600_000L)
+                dao.pruneOldCommunityGpsPings(now - COMMUNITY_TTL_MS)
 
                 val loadedStations = dao.getAllStations().map { it.toDomain() }
                 val loadedLines = dao.getAllLines().map { it.toDomain() }
@@ -116,6 +128,7 @@ class TransitRepository(
                 val fc = FareCalculator(fares)
                 timetableEngine = tt
                 fareCalculator = fc
+                stationMapCache = loadedStations.associateBy { it.id }
                 journeyPlanner = JourneyPlannerEngine(
                     stations = loadedStations,
                     lines = loadedLines,
@@ -133,7 +146,7 @@ class TransitRepository(
                     tripsLoaded = tt.getTripCount(),
                     lastLocalSyncMs = prefs.lastSyncMsFlow.first(),
                     liveFeedStatus = LiveStatus.DATA_UNAVAILABLE,
-                    liveFeedMessage = "No public live-tracking API available for Mumbai Suburban or Metro. Using official public timetables."
+                    liveFeedMessage = "No public live-tracking API available for Mumbai Suburban or Metro. Using hybrid Community GPS + official public timetables."
                 )
                 _isReady.value = true
             }
@@ -153,6 +166,146 @@ class TransitRepository(
         )
         _freshness.value = updated
         updated
+    }
+
+    /**
+     * Combines all three honest tracking layers:
+     * A. Official railway live API (currently none published -> honestly not faked).
+     * B. Voluntary anonymized passenger GPS pings (last 15 min, <= 150m accuracy) -> COMMUNITY_GPS.
+     * C. Real official PTT timetable segment interpolation -> ESTIMATED_LOCATION.
+     */
+    suspend fun getActiveHybridTrains(
+        lineFilter: String? = null,
+        query: String = "",
+        acOnly: Boolean = false,
+        limit: Int = 50
+    ): List<ActiveTrain> = withContext(Dispatchers.IO) {
+        ensureInitialized()
+        val nowMs = System.currentTimeMillis()
+        dao.pruneOldCommunityGpsPings(nowMs - COMMUNITY_TTL_MS)
+        val pings = dao.getRecentGpsPings(nowMs - COMMUNITY_TTL_MS).map { it.toDomain() }
+
+        val ttTrains = timetableEngine?.getActiveTimetableTrains(
+            stationMap = stationMapCache,
+            lineFilter = lineFilter,
+            query = query,
+            acOnly = acOnly,
+            nowMs = nowMs,
+            limit = limit
+        ).orEmpty().toMutableList()
+
+        // Overlay valid Community GPS pings onto matching train numbers when explicitly tagged
+        val pingsByTrain = pings.filter { !it.trainNumber.isNullOrBlank() }.groupBy { it.trainNumber!!.trim() }
+        val merged = ttTrains.map { train ->
+            val matching = pingsByTrain[train.trainNumber]
+            if (!matching.isNullOrEmpty()) {
+                val latest = matching.maxByOrNull { it.reportedAtMs }!!
+                val nearest = stationMapCache[latest.nearestStationId] ?: train.currentStation
+                val contributors = matching.map { it.sessionHash }.distinct().size
+                val confidence = (65 + (contributors * 8)).coerceAtMost(90)
+                train.copy(
+                    currentStation = nearest,
+                    lat = latest.lat,
+                    lon = latest.lon,
+                    trackingSource = TrackingSourceType.COMMUNITY_GPS,
+                    confidencePercent = confidence,
+                    communityContributors = contributors,
+                    lastUpdatedMs = latest.reportedAtMs,
+                    sourceLabel = "Voluntary Community GPS (±${latest.accuracyMeters.toInt()}m, $contributors contributor${if (contributors > 1) "s" else ""})"
+                )
+            } else {
+                train
+            }
+        }.toMutableList()
+
+        // Also surface standalone Community GPS pings for Metro or untagged train observations
+        val matchedNumbers = ttTrains.map { it.trainNumber }.toSet()
+        val standalonePings = pings.filter { ping ->
+            (lineFilter == null || lineFilter == "ALL" || ping.lineId == lineFilter) &&
+                (ping.trainNumber.isNullOrBlank() || ping.trainNumber !in matchedNumbers) &&
+                (query.isBlank() ||
+                    ping.lineId.contains(query, true) ||
+                    ping.nearestStationName.contains(query, true) ||
+                    ping.trainNumber.orEmpty().contains(query, true))
+        }.groupBy { "${it.lineId}:${it.trainNumber ?: it.sessionHash}" }
+
+        for ((_, group) in standalonePings) {
+            val latest = group.maxByOrNull { it.reportedAtMs } ?: continue
+            val nearest = stationMapCache[latest.nearestStationId] ?: continue
+            val contributors = group.map { it.sessionHash }.distinct().size
+            merged.add(
+                0,
+                ActiveTrain(
+                    trainNumber = latest.trainNumber?.takeIf { it.isNotBlank() } ?: "GPS-${latest.lineId}",
+                    lineId = latest.lineId,
+                    directionLabel = "Passenger observation near ${nearest.name}",
+                    headsign = nearest.name,
+                    isAc = latest.lineId.startsWith("M"),
+                    isFast = false,
+                    previousStation = nearest,
+                    currentStation = nearest,
+                    nextStation = nearest,
+                    segmentProgress = 0.5f,
+                    lat = latest.lat,
+                    lon = latest.lon,
+                    etaNextSeconds = GeoUtils.currentSecondsOfDayIst(),
+                    delayMinutes = null,
+                    delayNote = "Voluntary GPS observation (device on-board)",
+                    trackingSource = TrackingSourceType.COMMUNITY_GPS,
+                    confidencePercent = (60 + contributors * 8).coerceAtMost(88),
+                    communityContributors = contributors,
+                    lastUpdatedMs = latest.reportedAtMs,
+                    sourceLabel = "Voluntary Community GPS (±${latest.accuracyMeters.toInt()}m)"
+                )
+            )
+        }
+
+        merged
+            .sortedWith(
+                compareBy<ActiveTrain> {
+                    when (it.trackingSource) {
+                        TrackingSourceType.VERIFIED_GPS -> 0
+                        TrackingSourceType.COMMUNITY_GPS -> 1
+                        TrackingSourceType.ESTIMATED_LOCATION -> 2
+                        TrackingSourceType.TRACKING_UNAVAILABLE -> 3
+                    }
+                }.thenBy { it.lineId }
+            )
+            .take(limit)
+    }
+
+    suspend fun recordCommunityGpsPing(
+        sessionHash: String,
+        lineId: String,
+        trainNumber: String?,
+        lat: Double,
+        lon: Double,
+        accuracyMeters: Float,
+        reportedAtMs: Long
+    ): CommunityGpsPing? = withContext(Dispatchers.IO) {
+        ensureInitialized()
+        val lineStations = _stations.value.filter { lineId in it.lines }.ifEmpty { _stations.value }
+        val nearest = lineStations.minByOrNull { GeoUtils.haversineKm(lat, lon, it.lat, it.lon) }
+            ?: return@withContext null
+
+        val entity = CommunityGpsPingEntity(
+            sessionHash = sessionHash,
+            lineId = lineId,
+            trainNumber = trainNumber?.trim()?.takeIf { it.isNotBlank() },
+            nearestStationId = nearest.id,
+            nearestStationName = nearest.name,
+            lat = lat,
+            lon = lon,
+            accuracyMeters = accuracyMeters,
+            reportedAtMs = reportedAtMs
+        )
+        dao.insertCommunityGpsPing(entity)
+        dao.pruneOldCommunityGpsPings(System.currentTimeMillis() - COMMUNITY_TTL_MS)
+        entity.toDomain()
+    }
+
+    suspend fun clearCommunityGpsPings() = withContext(Dispatchers.IO) {
+        dao.clearCommunityGpsPings()
     }
 
     fun getStationById(id: String): Station? = _stations.value.firstOrNull { it.id == id }
@@ -211,8 +364,8 @@ class TransitRepository(
         ),
         ServiceNotice(
             id = "notice_live_limit",
-            title = "Real-Time Train GPS Unavailable",
-            detail = "Central Railway, Western Railway, MMOPL, MMMOCL, and MMRCL do not offer an open public live-tracking API. RLive never fabricates train positions.",
+            title = "Official Live Train GPS Unavailable",
+            detail = "Central Railway, Western Railway, MMOPL, MMMOCL, and MMRCL do not offer an open public live-tracking API. Active trains on Live are labeled honestly as Estimated Location (timetable) or Community GPS (voluntary passenger).",
             lineId = null,
             status = LiveStatus.DATA_UNAVAILABLE,
             source = "RLive Feed Verification",
@@ -361,4 +514,21 @@ class TransitRepository(
 
     private fun Interchange.toEntity() = InterchangeEntity(fromId, toId, walkMin, note)
     private fun InterchangeEntity.toDomain() = Interchange(fromId, toId, walkMin, note)
+
+    private fun CommunityGpsPingEntity.toDomain() = CommunityGpsPing(
+        id = id,
+        sessionHash = sessionHash,
+        lineId = lineId,
+        trainNumber = trainNumber,
+        nearestStationId = nearestStationId,
+        nearestStationName = nearestStationName,
+        lat = lat,
+        lon = lon,
+        accuracyMeters = accuracyMeters,
+        reportedAtMs = reportedAtMs
+    )
+
+    companion object {
+        const val COMMUNITY_TTL_MS = 15 * 60_000L // 15 minutes freshness window
+    }
 }

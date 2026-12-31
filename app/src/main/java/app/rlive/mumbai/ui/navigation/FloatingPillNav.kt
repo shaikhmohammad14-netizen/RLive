@@ -124,7 +124,7 @@ fun FloatingPillNav(
                 tabs.forEach { tab ->
                     val selected = tab == currentTab
                     val activeTint = when {
-                        selected && c.theme == AppTheme.DISCORD_DARK -> Color.White
+                        selected && (c.theme == AppTheme.DISCORD_DARK || c.theme == AppTheme.DISCORD_LIGHT) -> Color.White
                         selected -> c.textPrimary
                         else -> c.textSecondary
                     }

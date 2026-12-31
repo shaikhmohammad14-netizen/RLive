@@ -70,4 +70,19 @@ interface TransitDao {
 
     @Query("DELETE FROM crowd_reports WHERE reportedAtMs < :cutoffMs")
     suspend fun pruneOldCrowdReports(cutoffMs: Long)
+
+    @Query("SELECT * FROM community_gps_pings WHERE reportedAtMs >= :sinceMs ORDER BY reportedAtMs DESC LIMIT 60")
+    fun observeRecentGpsPings(sinceMs: Long): Flow<List<CommunityGpsPingEntity>>
+
+    @Query("SELECT * FROM community_gps_pings WHERE reportedAtMs >= :sinceMs ORDER BY reportedAtMs DESC LIMIT 60")
+    suspend fun getRecentGpsPings(sinceMs: Long): List<CommunityGpsPingEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertCommunityGpsPing(item: CommunityGpsPingEntity)
+
+    @Query("DELETE FROM community_gps_pings WHERE reportedAtMs < :cutoffMs")
+    suspend fun pruneOldCommunityGpsPings(cutoffMs: Long)
+
+    @Query("DELETE FROM community_gps_pings")
+    suspend fun clearCommunityGpsPings()
 }

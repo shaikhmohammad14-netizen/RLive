@@ -29,13 +29,8 @@ import kotlin.math.sin
 
 /**
  * Full-screen 3D Mumbai local train backdrop environment.
- * Features:
- * - Theme-matched photorealistic 3D EMU train render (Light, Dark, Discord Dark Glass)
- * - Fixed behind scrolling content with subtle scroll-linked parallax & 3D depth
- * - Optional restrained ambient breathing motion + headlight/sky shimmer
- * - Optional GPU-friendly Ambient Gradient layer (Soft / Balanced / Rich)
- * - Adaptive contrast scrim guaranteeing WCAG 2.2 AA readability in every mode
- * - Zero expensive continuous full-screen Gaussian blur
+ * Adapts smoothly across all 5 theme selections (System Default, Discord Dark,
+ * Discord Light, Liquid Glass Light, Liquid Glass Dark).
  */
 @Composable
 fun MumbaiTrainBackdrop(
@@ -46,7 +41,7 @@ fun MumbaiTrainBackdrop(
     val colors = RLiveTheme.colors
     val depth = prefs.depthLevel
 
-    val motionPhase = if (prefs.backgroundMotionEnabled) {
+    val motionPhase = if (prefs.backgroundMotionEnabled && !colors.isDiscordLight) {
         val transition = rememberInfiniteTransition(label = "rliveTrainMotion")
         val t by transition.animateFloat(
             initialValue = 0f,
@@ -60,7 +55,7 @@ fun MumbaiTrainBackdrop(
         t
     } else 0f
 
-    val breathe = if (prefs.backgroundMotionEnabled) sin(motionPhase * 2f * PI.toFloat()) else 0f
+    val breathe = if (prefs.backgroundMotionEnabled && !colors.isDiscordLight) sin(motionPhase * 2f * PI.toFloat()) else 0f
     val clampedScroll = scrollProgress.coerceIn(0f, 1f)
     val scale = depth.scaleRange + (breathe * 0.008f) + (clampedScroll * 0.02f)
     val translateX = breathe * (depth.parallaxPx * 0.25f)
@@ -71,21 +66,22 @@ fun MumbaiTrainBackdrop(
             .fillMaxSize()
             .background(colors.backgroundBase)
     ) {
-        // Layer 1: High-res theme-matched 3D Mumbai local train scene
+        // Layer 1: Photorealistic 3D train scene (softened on Discord Light to preserve clean #F2F3F5 surface)
         Crossfade(
-            targetState = prefs.theme,
-            animationSpec = tween(420),
+            targetState = colors.theme,
+            animationSpec = tween(380),
             label = "trainThemeCrossfade"
         ) { activeTheme ->
             val drawableRes = when (activeTheme) {
-                AppTheme.LIGHT_GLASS -> R.drawable.bg_train_light
+                AppTheme.LIGHT_GLASS, AppTheme.DISCORD_LIGHT -> R.drawable.bg_train_light
                 AppTheme.DARK_GLASS -> R.drawable.bg_train_dark
-                AppTheme.DISCORD_DARK -> R.drawable.bg_train_discord
+                AppTheme.DISCORD_DARK, AppTheme.SYSTEM_DEFAULT -> R.drawable.bg_train_discord
             }
             Image(
                 painter = painterResource(id = drawableRes),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
+                alpha = if (activeTheme == AppTheme.DISCORD_LIGHT) 0.16f else 1f,
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
@@ -97,12 +93,11 @@ fun MumbaiTrainBackdrop(
             )
         }
 
-        // Layer 2: Restrained cinematic atmospheric lighting & rail glint overlay
+        // Layer 2: Ambient gradient & adaptive readability contrast scrim
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
 
-            // Optional Ambient Gradient mode (NOT a fourth theme — adapts to active theme)
             if (prefs.ambientGradientEnabled) {
                 val intensity = prefs.gradientIntensity.alphaScale
                 val driftX = breathe * w * 0.06f
@@ -132,8 +127,7 @@ fun MumbaiTrainBackdrop(
                 )
             }
 
-            // Subtle moving specular light sheen along horizon when motion is ON
-            if (prefs.backgroundMotionEnabled) {
+            if (prefs.backgroundMotionEnabled && !colors.isDiscordLight) {
                 val sheenCenterX = w * (0.2f + 0.6f * ((breathe + 1f) / 2f))
                 drawCircle(
                     brush = Brush.radialGradient(
@@ -149,13 +143,12 @@ fun MumbaiTrainBackdrop(
                 )
             }
 
-            // Layer 3: Adaptive readability contrast scrim (protects header, cards, and bottom pill nav)
             drawRect(
                 brush = Brush.verticalGradient(
                     colorStops = arrayOf(
                         0.0f to colors.scrimTop,
                         0.32f to colors.scrimMid,
-                        0.66f to colors.scrimMid.copy(alpha = colors.scrimMid.alpha * 0.65f),
+                        0.66f to colors.scrimMid.copy(alpha = colors.scrimMid.alpha * (if (colors.isDiscordLight) 0.92f else 0.65f)),
                         1.0f to colors.scrimBottom
                     )
                 )

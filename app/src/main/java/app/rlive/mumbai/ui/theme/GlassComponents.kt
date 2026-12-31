@@ -40,23 +40,22 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import app.rlive.mumbai.R
 import app.rlive.mumbai.core.model.LiveStatus
+import app.rlive.mumbai.core.model.TrackingSourceType
 import app.rlive.mumbai.core.util.GeoUtils
 
 /**
- * GPU-friendly Liquid Glass card using calibrated translucent surfaces,
- * subtle vertical specular sheen, and crisp glass border — NO continuous Gaussian blur!
+ * GPU-friendly adaptive card supporting Liquid Glass themes and crisp solid Discord Light cards.
+ * Zero continuous full-screen Gaussian blur.
  */
 @Composable
 fun GlassCard(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(24.dp),
+    shape: Shape = RoundedCornerShape(20.dp),
     elevated: Boolean = false,
     contentPadding: PaddingValues = PaddingValues(16.dp),
     onClick: (() -> Unit)? = null,
@@ -75,7 +74,7 @@ fun GlassCard(
     val fill = if (elevated) c.glassSurfaceElevated else c.glassSurface
     val sheen = Brush.verticalGradient(
         colors = listOf(
-            c.glassHighlight.copy(alpha = if (c.isLight) 0.28f else 0.08f),
+            c.glassHighlight.copy(alpha = if (c.isDiscordLight) 0f else if (c.isLight) 0.28f else 0.08f),
             Color.Transparent
         )
     )
@@ -108,6 +107,7 @@ fun GlassActionButton(
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
     primary: Boolean = false,
+    destructive: Boolean = false,
     enabled: Boolean = true,
     onClick: () -> Unit
 ) {
@@ -115,25 +115,27 @@ fun GlassActionButton(
     val haptics = LocalHapticFeedback.current
     val bg = when {
         !enabled -> c.inputFill
+        destructive -> c.statusError
         primary -> c.accent
         else -> c.glassSurfaceElevated
     }
     val fg = when {
         !enabled -> c.textMuted
+        destructive -> Color.White
         primary -> c.onAccent
         else -> c.textPrimary
     }
-    val borderColor = if (primary) Color.Transparent else c.glassBorder
+    val borderColor = if (primary || destructive) Color.Transparent else c.glassBorder
 
     Surface(
         modifier = modifier
             .defaultMinSize(minHeight = 48.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(14.dp))
             .clickable(enabled = enabled) {
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onClick()
             },
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(14.dp),
         color = bg,
         border = if (borderColor == Color.Transparent) null else BorderStroke(1.dp, borderColor)
     ) {
@@ -199,24 +201,44 @@ fun StatusBadge(
     status: LiveStatus,
     modifier: Modifier = Modifier
 ) {
+    val trackingType = when (status) {
+        LiveStatus.VERIFIED_LIVE -> TrackingSourceType.VERIFIED_GPS
+        LiveStatus.COMMUNITY_GPS -> TrackingSourceType.COMMUNITY_GPS
+        LiveStatus.ESTIMATED, LiveStatus.TIMETABLE_BASED -> TrackingSourceType.ESTIMATED_LOCATION
+        LiveStatus.DATA_UNAVAILABLE -> TrackingSourceType.TRACKING_UNAVAILABLE
+    }
+    TrackingBadge(sourceType = trackingType, modifier = modifier)
+}
+
+@Composable
+fun TrackingBadge(
+    sourceType: TrackingSourceType,
+    confidencePercent: Int? = null,
+    modifier: Modifier = Modifier
+) {
     val c = RLiveTheme.colors
-    val dotColor = when (status) {
-        LiveStatus.VERIFIED_LIVE -> c.statusLive
-        LiveStatus.ESTIMATED -> c.statusEstimated
-        LiveStatus.TIMETABLE_BASED -> c.statusTimetable
-        LiveStatus.DATA_UNAVAILABLE -> c.statusUnavailable
+    val dotColor = when (sourceType) {
+        TrackingSourceType.VERIFIED_GPS -> c.statusLive
+        TrackingSourceType.COMMUNITY_GPS -> c.statusCommunity
+        TrackingSourceType.ESTIMATED_LOCATION -> c.statusEstimated
+        TrackingSourceType.TRACKING_UNAVAILABLE -> c.statusUnavailable
     }
-    val label = when (status) {
-        LiveStatus.VERIFIED_LIVE -> stringResource(R.string.status_verified_live)
-        LiveStatus.ESTIMATED -> stringResource(R.string.status_estimated)
-        LiveStatus.TIMETABLE_BASED -> stringResource(R.string.status_timetable_based)
-        LiveStatus.DATA_UNAVAILABLE -> stringResource(R.string.status_data_unavailable)
+    val textColor = when {
+        c.isLight && sourceType == TrackingSourceType.VERIFIED_GPS -> Color(0xFF146C3A)
+        c.isLight && sourceType == TrackingSourceType.COMMUNITY_GPS -> Color(0xFF3C45B2)
+        c.isLight && sourceType == TrackingSourceType.ESTIMATED_LOCATION -> Color(0xFF7A5200)
+        c.isLight -> c.textSecondary
+        else -> dotColor
     }
+    val label = if (confidencePercent != null) {
+        "${sourceType.displayLabel} · $confidencePercent%"
+    } else sourceType.displayLabel
+
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(50))
             .background(dotColor.copy(alpha = if (c.isLight) 0.14f else 0.18f))
-            .border(1.dp, dotColor.copy(alpha = 0.40f), RoundedCornerShape(50))
+            .border(1.dp, dotColor.copy(alpha = if (c.isLight) 0.36f else 0.42f), RoundedCornerShape(50))
             .padding(horizontal = 10.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -230,7 +252,7 @@ fun StatusBadge(
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = if (c.isLight) c.textPrimary else dotColor,
+            color = textColor,
             maxLines = 1
         )
     }
@@ -288,7 +310,7 @@ fun SectionHeader(
             Text(
                 text = actionLabel,
                 style = MaterialTheme.typography.labelMedium,
-                color = if (c.theme == app.rlive.mumbai.core.model.AppTheme.DISCORD_DARK) Color(0xFF9EA8FF) else c.accent,
+                color = c.accentText,
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
                     .clickable(onClick = onAction)

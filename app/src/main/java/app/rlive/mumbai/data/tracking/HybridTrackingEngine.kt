@@ -20,11 +20,36 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * Hybrid positioning helper.
+ * Battery-efficient hybrid positioning engine with explicit accuracy and bounds validation.
  * IMPORTANT: GPS/GNSS identifies the PASSENGER'S device location, never automatically a train's location.
- * Cellular tower info is strictly subject to Android OS permissions, version, and hardware limits.
+ * Voluntary sharing requires explicit user consent and never runs unauthorized background tracking.
  */
 class HybridTrackingEngine(private val context: Context) {
+
+    companion object {
+        const val MAX_ACCEPTED_ACCURACY_METERS = 150f
+        const val MAX_STALE_AGE_MS = 120_000L
+        private const val MUMBAI_MIN_LAT = 18.70
+        private const val MUMBAI_MAX_LAT = 20.12
+        private const val MUMBAI_MIN_LON = 72.70
+        private const val MUMBAI_MAX_LON = 73.55
+
+        fun isWithinMumbaiRegion(lat: Double, lon: Double): Boolean =
+            lat in MUMBAI_MIN_LAT..MUMBAI_MAX_LAT && lon in MUMBAI_MIN_LON..MUMBAI_MAX_LON
+
+        fun isValidForCommunityContribution(
+            lat: Double,
+            lon: Double,
+            accuracyMeters: Float,
+            fixTimeMs: Long,
+            nowMs: Long = System.currentTimeMillis()
+        ): Boolean {
+            if (accuracyMeters <= 0f || accuracyMeters > MAX_ACCEPTED_ACCURACY_METERS) return false
+            if (!isWithinMumbaiRegion(lat, lon)) return false
+            val age = nowMs - fixTimeMs
+            return age in -30_000L..MAX_STALE_AGE_MS
+        }
+    }
 
     private val locationManager =
         context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
@@ -33,6 +58,7 @@ class HybridTrackingEngine(private val context: Context) {
     val state: StateFlow<DeviceLocationState> = _state.asStateFlow()
 
     private var listening = false
+    private var sharingListener: ((lat: Double, lon: Double, accuracy: Float, timeMs: Long) -> Unit)? = null
 
     private val listener = object : LocationListener {
         override fun onLocationChanged(location: Location) {
@@ -57,6 +83,12 @@ class HybridTrackingEngine(private val context: Context) {
         return fine || coarse
     }
 
+    fun setSharingCallback(
+        callback: ((lat: Double, lon: Double, accuracy: Float, timeMs: Long) -> Unit)?
+    ) {
+        sharingListener = callback
+    }
+
     @SuppressLint("MissingPermission")
     fun refreshSnapshot() {
         val granted = hasLocationPermission()
@@ -79,6 +111,8 @@ class HybridTrackingEngine(private val context: Context) {
 
         val cellSummary = readCellSummarySafely()
         if (best != null) {
+            val accurate = best.accuracy in 0.1f..MAX_ACCEPTED_ACCURACY_METERS
+            val inMumbai = isWithinMumbaiRegion(best.latitude, best.longitude)
             _state.value = DeviceLocationState(
                 hasPermission = true,
                 lat = best.latitude,
@@ -86,6 +120,8 @@ class HybridTrackingEngine(private val context: Context) {
                 accuracyMeters = best.accuracy,
                 timestampMs = best.time,
                 provider = best.provider ?: "gnss",
+                isAccurateEnough = accurate,
+                isWithinMumbaiRegion = inMumbai,
                 cellInfoSummary = cellSummary
             )
         } else {
@@ -97,18 +133,20 @@ class HybridTrackingEngine(private val context: Context) {
     }
 
     @SuppressLint("MissingPermission")
-    fun startUpdates() {
+    fun startUpdates(batterySaverInterval: Boolean = true) {
         if (!hasLocationPermission() || listening) {
             refreshSnapshot()
             return
         }
         try {
             val lm = locationManager ?: return
+            val gpsIntervalMs = if (batterySaverInterval) 15_000L else 8_000L
+            val gpsMinDistM = if (batterySaverInterval) 50f else 25f
             if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
                 lm.requestLocationUpdates(
                     LocationManager.GPS_PROVIDER,
-                    5000L,
-                    15f,
+                    gpsIntervalMs,
+                    gpsMinDistM,
                     listener,
                     Looper.getMainLooper()
                 )
@@ -116,8 +154,8 @@ class HybridTrackingEngine(private val context: Context) {
             if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
                 lm.requestLocationUpdates(
                     LocationManager.NETWORK_PROVIDER,
-                    8000L,
-                    25f,
+                    20_000L,
+                    60f,
                     listener,
                     Looper.getMainLooper()
                 )
@@ -139,6 +177,8 @@ class HybridTrackingEngine(private val context: Context) {
     }
 
     private fun updateFromLocation(location: Location) {
+        val accurate = location.accuracy in 0.1f..MAX_ACCEPTED_ACCURACY_METERS
+        val inMumbai = isWithinMumbaiRegion(location.latitude, location.longitude)
         _state.value = _state.value.copy(
             hasPermission = true,
             lat = location.latitude,
@@ -146,8 +186,13 @@ class HybridTrackingEngine(private val context: Context) {
             accuracyMeters = location.accuracy,
             timestampMs = location.time,
             provider = location.provider ?: "gnss",
+            isAccurateEnough = accurate,
+            isWithinMumbaiRegion = inMumbai,
             cellInfoSummary = readCellSummarySafely()
         )
+        if (isValidForCommunityContribution(location.latitude, location.longitude, location.accuracy, location.time)) {
+            sharingListener?.invoke(location.latitude, location.longitude, location.accuracy, location.time)
+        }
     }
 
     @SuppressLint("MissingPermission")
@@ -166,8 +211,8 @@ class HybridTrackingEngine(private val context: Context) {
             } else {
                 val active = cells.firstOrNull { it.isRegistered } ?: cells.first()
                 when {
-                    active is CellInfoLte -> "LTE cell visible (signal ~${active.cellSignalStrength.dbm} dBm; cannot infer train position)"
-                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && active is CellInfoNr -> "5G NR cell visible (signal ~${active.cellSignalStrength.dbm} dBm; cannot infer train position)"
+                    active is CellInfoLte -> "LTE cell visible (~${active.cellSignalStrength.dbm} dBm; cannot infer train position)"
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && active is CellInfoNr -> "5G NR cell visible (~${active.cellSignalStrength.dbm} dBm; cannot infer train position)"
                     else -> "${cells.size} cell radio entries visible (OS/hardware limited)"
                 }
             }

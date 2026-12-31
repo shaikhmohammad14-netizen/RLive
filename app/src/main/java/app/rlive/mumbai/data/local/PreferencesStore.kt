@@ -28,6 +28,7 @@ class PreferencesStore(private val context: Context) {
         val LANGUAGE = stringPreferencesKey("language")
         val NOTIFICATIONS = booleanPreferencesKey("notifications")
         val ANON_REPORTS = booleanPreferencesKey("anon_reports")
+        val GPS_SHARING_CONSENT = booleanPreferencesKey("gps_sharing_consent")
         val LAST_SYNC_MS = longPreferencesKey("last_sync_ms")
     }
 
@@ -40,7 +41,8 @@ class PreferencesStore(private val context: Context) {
             depthLevel = DepthLevel.fromKey(p[Keys.DEPTH_LEVEL]),
             language = AppLanguage.fromCode(p[Keys.LANGUAGE]),
             notificationsEnabled = p[Keys.NOTIFICATIONS] ?: true,
-            shareAnonymousCrowdReports = p[Keys.ANON_REPORTS] ?: false
+            shareAnonymousCrowdReports = p[Keys.ANON_REPORTS] ?: false,
+            gpsSharingConsentGranted = p[Keys.GPS_SHARING_CONSENT] ?: false
         )
     }
 
@@ -76,6 +78,10 @@ class PreferencesStore(private val context: Context) {
 
     suspend fun setShareAnonymousReports(enabled: Boolean) {
         context.dataStore.edit { it[Keys.ANON_REPORTS] = enabled }
+    }
+
+    suspend fun setGpsSharingConsent(granted: Boolean) {
+        context.dataStore.edit { it[Keys.GPS_SHARING_CONSENT] = granted }
     }
 
     suspend fun setLastSyncMs(ms: Long) {
