@@ -45,11 +45,33 @@ object GeoUtils {
         }
     }
 
-    fun formatSecondsToTime(totalSeconds: Int): String {
+    /**
+     * Consistent 12-hour AM/PM time formatter (e.g., 16:47 -> "4:47 PM", 06:30 -> "6:30 AM", 00:15 -> "12:15 AM").
+     * Does NOT alter internal second-of-day storage or arithmetic.
+     */
+    fun formatSecondsToTime(totalSeconds: Int, locale: Locale = Locale.US): String {
         val normalized = ((totalSeconds % 86400) + 86400) % 86400
-        val h = normalized / 3600
-        val m = (normalized % 3600) / 60
-        return String.format(Locale.US, "%02d:%02d", h, m)
+        val hour24 = normalized / 3600
+        val minute = (normalized % 3600) / 60
+        val amPm = if (hour24 < 12) "AM" else "PM"
+        val hour12 = when {
+            hour24 == 0 -> 12
+            hour24 > 12 -> hour24 - 12
+            else -> hour24
+        }
+        return String.format(locale, "%d:%02d %s", hour12, minute, amPm)
+    }
+
+    /**
+     * Converts a 24-hour "HH:mm" string (such as Metro operating windows "05:30" / "23:25")
+     * into 12-hour AM/PM format ("5:30 AM" / "11:25 PM").
+     */
+    fun formatTime24To12(hhMm: String, locale: Locale = Locale.US): String {
+        val parts = hhMm.trim().split(":")
+        if (parts.size < 2) return hhMm
+        val h = parts[0].toIntOrNull() ?: return hhMm
+        val m = parts[1].toIntOrNull() ?: return hhMm
+        return formatSecondsToTime(h * 3600 + m * 60, locale)
     }
 
     fun formatRelativeMinutes(depSeconds: Int, nowSeconds: Int = currentSecondsOfDayIst()): String {
@@ -68,11 +90,39 @@ object GeoUtils {
         }
     }
 
-    fun formatTimestamp(ms: Long): String {
+    /** 12-hour timestamp format: "31 Dec, 4:47 PM" */
+    fun formatTimestamp(ms: Long, locale: Locale = Locale.US): String {
         if (ms <= 0L) return "Not synced"
-        val fmt = SimpleDateFormat("dd MMM, HH:mm", Locale.US)
+        val fmt = SimpleDateFormat("d MMM, h:mm a", locale)
         fmt.timeZone = IST
         return fmt.format(Date(ms))
+    }
+
+    /** Compact 12-hour time-only format: "4:47 PM" */
+    fun formatTimeOnly(ms: Long, locale: Locale = Locale.US): String {
+        if (ms <= 0L) return "—"
+        val fmt = SimpleDateFormat("h:mm a", locale)
+        fmt.timeZone = IST
+        return fmt.format(Date(ms))
+    }
+
+    /** Timeline header date label: "Thu, 31 Dec" */
+    fun formatDayHeader(ms: Long = System.currentTimeMillis(), locale: Locale = Locale.US): String {
+        val fmt = SimpleDateFormat("EEE, d MMM", locale)
+        fmt.timeZone = IST
+        return fmt.format(Date(ms))
+    }
+
+    /** Honest relative age for last-updated indicators */
+    fun formatRelativeAge(ms: Long, nowMs: Long = System.currentTimeMillis()): String {
+        if (ms <= 0L) return "Never updated"
+        val diffSec = ((nowMs - ms) / 1000L).coerceAtLeast(0L)
+        return when {
+            diffSec < 45L -> "Just now"
+            diffSec < 3600L -> "${diffSec / 60L} min ago"
+            diffSec < 86400L -> "${diffSec / 3600L} hr ago"
+            else -> formatTimestamp(ms)
+        }
     }
 
     fun formatDistance(km: Double): String =

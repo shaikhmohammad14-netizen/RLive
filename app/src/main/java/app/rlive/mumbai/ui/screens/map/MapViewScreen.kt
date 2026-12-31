@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
@@ -74,11 +76,13 @@ import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.sources.GeoJsonSource
+import kotlin.math.hypot
 
 @Composable
 fun MapViewScreen(
     viewModel: RLiveViewModel,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onSelectTrain: (trainNumber: String, lineId: String) -> Unit
 ) {
     val c = RLiveTheme.colors
     val isOnline by viewModel.isOnline.collectAsState()
@@ -89,7 +93,6 @@ fun MapViewScreen(
     val focusStationId by viewModel.mapFocusStationId.collectAsState()
     val deviceLoc by viewModel.deviceLocation.collectAsState()
 
-    // Automatically default to crisp offline schematic when device is offline
     var offlineSchematic by remember(isOnline) { mutableStateOf(!isOnline) }
 
     val permLauncher = rememberLauncherForActivityResult(
@@ -99,8 +102,7 @@ fun MapViewScreen(
     }
 
     val focusStation = remember(focusStationId, stations) {
-        stations.firstOrNull { it.id == focusStationId }
-            ?: routeStations.firstOrNull()
+        stations.firstOrNull { it.id == focusStationId } ?: routeStations.firstOrNull()
     }
 
     val initialTarget = remember(focusStation) {
@@ -117,6 +119,7 @@ fun MapViewScreen(
                 routeStations = routeStations,
                 userLat = deviceLoc.lat,
                 userLon = deviceLoc.lon,
+                onTrainSelected = { onSelectTrain(it.trainNumber, it.lineId) },
                 modifier = Modifier.fillMaxSize()
             )
         } else {
@@ -129,6 +132,7 @@ fun MapViewScreen(
                 userLon = deviceLoc.lon,
                 initialTarget = initialTarget,
                 isLightTheme = c.isLight,
+                onTrainSelected = onSelectTrain,
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -157,9 +161,9 @@ fun MapViewScreen(
                 ) {
                     Text(
                         text = when {
-                            routeStations.isNotEmpty() -> "Journey Route Map"
-                            !isOnline -> "Offline Schematic (${activeTrains.size} est.)"
-                            offlineSchematic -> "Geo Schematic (${activeTrains.size} est.)"
+                            routeStations.isNotEmpty() -> "Train / Journey Route (${activeTrains.size})"
+                            !isOnline -> "Offline Schematic (${activeTrains.size} active)"
+                            offlineSchematic -> "Geo Schematic (${activeTrains.size} active)"
                             else -> "Mumbai Map (${activeTrains.size} active)"
                         },
                         style = MaterialTheme.typography.labelLarge,
@@ -214,7 +218,7 @@ fun MapViewScreen(
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "© OpenStreetMap contributors (ODbL 1.0) • MapLibre GL • OpenFreeMap. Train markers show Community GPS (indigo) or Estimated Location (timetable).",
+                    text = "Tap any train dot to open live running-status timeline. © OpenStreetMap contributors (ODbL 1.0) • MapLibre GL • OpenFreeMap.",
                     style = MaterialTheme.typography.labelSmall,
                     color = c.textSecondary
                 )
@@ -233,6 +237,7 @@ private fun MapLibreNetworkMap(
     userLon: Double?,
     initialTarget: LatLng,
     isLightTheme: Boolean,
+    onTrainSelected: (trainNumber: String, lineId: String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -277,13 +282,30 @@ private fun MapLibreNetworkMap(
         }
     }
 
-    // Load style ONLY when map initializes or theme flips (fixes v1.0 flicker/camera reset bug!)
+    // Wire marker click listener so tapping any train marker opens TrainRunningStatusScreen!
+    LaunchedEffect(mapRef) {
+        val map = mapRef ?: return@LaunchedEffect
+        map.addOnMapClickListener { latLng ->
+            val point = map.projection.toScreenLocation(latLng)
+            val hitFeatures = map.queryRenderedFeatures(point, "rlive-trains-layer")
+            val feat = hitFeatures.firstOrNull()
+            val num = feat?.getStringProperty("num")
+            val lineId = feat?.getStringProperty("lineId")
+            if (!num.isNullOrBlank() && !lineId.isNullOrBlank()) {
+                onTrainSelected(num, lineId)
+                true
+            } else {
+                false
+            }
+        }
+    }
+
     LaunchedEffect(mapRef, styleUrl) {
         val map = mapRef ?: return@LaunchedEffect
         if (!cameraInitialized) {
             map.cameraPosition = CameraPosition.Builder()
                 .target(initialTarget)
-                .zoom(if (routeStations.isNotEmpty()) 11.6 else 10.7)
+                .zoom(if (routeStations.isNotEmpty()) 11.5 else 10.6)
                 .build()
             cameraInitialized = true
         }
@@ -296,7 +318,6 @@ private fun MapLibreNetworkMap(
         }
     }
 
-    // Update dynamic GeoJSON sources in-place without reloading map tiles
     LaunchedEffect(loadedStyle, linesGeoJson, stationsGeoJson, routeGeoJson, trainsGeoJson, userGeoJson) {
         val style = loadedStyle ?: return@LaunchedEffect
         style.getSourceAs<GeoJsonSource>("rlive-lines")?.setGeoJson(linesGeoJson)
@@ -370,9 +391,9 @@ private fun ensureGeoLayers(
     style.addSource(GeoJsonSource("rlive-trains", trainsJson))
     style.addLayer(
         CircleLayer("rlive-trains-layer", "rlive-trains").withProperties(
-            PropertyFactory.circleRadius(6.0f),
+            PropertyFactory.circleRadius(6.8f),
             PropertyFactory.circleColor(Expression.get("color")),
-            PropertyFactory.circleStrokeWidth(2.0f),
+            PropertyFactory.circleStrokeWidth(2.2f),
             PropertyFactory.circleStrokeColor(AndroidColor.WHITE)
         )
     )
@@ -414,7 +435,7 @@ private fun buildTrainsGeoJson(activeTrains: List<ActiveTrain>, lines: List<Tran
     val features = activeTrains.joinToString(",") { tr ->
         val color = if (tr.trackingSource == TrackingSourceType.COMMUNITY_GPS) "#5865F2"
         else colorMap[tr.lineId] ?: "#F0B232"
-        """{"type":"Feature","properties":{"color":"$color","num":"${tr.trainNumber}","source":"${tr.trackingSource.name}"},"geometry":{"type":"Point","coordinates":[${tr.lon},${tr.lat}]}}"""
+        """{"type":"Feature","properties":{"color":"$color","num":"${tr.trainNumber}","lineId":"${tr.lineId}","source":"${tr.trackingSource.name}"},"geometry":{"type":"Point","coordinates":[${tr.lon},${tr.lat}]}}"""
     }
     return """{"type":"FeatureCollection","features":[$features]}"""
 }
@@ -433,12 +454,15 @@ private fun OfflineGeoSchematicCanvas(
     routeStations: List<Station>,
     userLat: Double?,
     userLon: Double?,
+    onTrainSelected: (ActiveTrain) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val c = RLiveTheme.colors
     var zoom by remember { mutableFloatStateOf(1.1f) }
     var offsetX by remember { mutableFloatStateOf(0f) }
     var offsetY by remember { mutableFloatStateOf(0f) }
+    var lastSize by remember { mutableStateOf(Size(1f, 1f)) }
+
     val stationMap = remember(stations) { stations.associateBy { it.id } }
     val lineColorMap = remember(lines) { lines.associate { it.id to Color(GeoUtils.parseColorHex(it.colorHex)) } }
 
@@ -446,6 +470,16 @@ private fun OfflineGeoSchematicCanvas(
     val maxLat = 19.65
     val minLon = 72.74
     val maxLon = 73.36
+
+    fun project(lat: Double, lon: Double, w: Float, h: Float): Offset {
+        val nx = ((lon - minLon) / (maxLon - minLon)).toFloat()
+        val ny = (1.0 - (lat - minLat) / (maxLat - minLat)).toFloat()
+        val cx = w / 2f
+        val cy = h / 2f
+        val baseX = nx * w * 0.88f + w * 0.06f
+        val baseY = ny * h * 0.78f + h * 0.11f
+        return Offset(cx + (baseX - cx) * zoom + offsetX, cy + (baseY - cy) * zoom + offsetY)
+    }
 
     Box(
         modifier = modifier
@@ -457,19 +491,25 @@ private fun OfflineGeoSchematicCanvas(
                     offsetY += pan.y
                 }
             }
+            .pointerInput(activeTrains, zoom, offsetX, offsetY) {
+                detectTapGestures { tap ->
+                    val hit = activeTrains.minByOrNull { tr ->
+                        val p = project(tr.lat, tr.lon, lastSize.width, lastSize.height)
+                        hypot((tap.x - p.x).toDouble(), (tap.y - p.y).toDouble())
+                    }
+                    if (hit != null) {
+                        val p = project(hit.lat, hit.lon, lastSize.width, lastSize.height)
+                        if (hypot((tap.x - p.x).toDouble(), (tap.y - p.y).toDouble()) < 44.0) {
+                            onTrainSelected(hit)
+                        }
+                    }
+                }
+            }
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
+            lastSize = size
             val w = size.width
             val h = size.height
-            fun project(lat: Double, lon: Double): Offset {
-                val nx = ((lon - minLon) / (maxLon - minLon)).toFloat()
-                val ny = (1.0 - (lat - minLat) / (maxLat - minLat)).toFloat()
-                val cx = w / 2f
-                val cy = h / 2f
-                val baseX = nx * w * 0.88f + w * 0.06f
-                val baseY = ny * h * 0.78f + h * 0.11f
-                return Offset(cx + (baseX - cx) * zoom + offsetX, cy + (baseY - cy) * zoom + offsetY)
-            }
 
             for (ln in lines) {
                 val col = Color(GeoUtils.parseColorHex(ln.colorHex))
@@ -478,8 +518,8 @@ private fun OfflineGeoSchematicCanvas(
                     for (i in 0 until pts.size - 1) {
                         drawLine(
                             color = col.copy(alpha = if (routeStations.isEmpty()) 0.9f else 0.4f),
-                            start = project(pts[i].lat, pts[i].lon),
-                            end = project(pts[i + 1].lat, pts[i + 1].lon),
+                            start = project(pts[i].lat, pts[i].lon, w, h),
+                            end = project(pts[i + 1].lat, pts[i + 1].lon, w, h),
                             strokeWidth = if (ln.network == "METRO") 4.5f else 5.5f,
                             cap = StrokeCap.Round
                         )
@@ -490,15 +530,15 @@ private fun OfflineGeoSchematicCanvas(
             for (i in 0 until routeStations.size - 1) {
                 drawLine(
                     color = Color(0xFF5865F2),
-                    start = project(routeStations[i].lat, routeStations[i].lon),
-                    end = project(routeStations[i + 1].lat, routeStations[i + 1].lon),
+                    start = project(routeStations[i].lat, routeStations[i].lon, w, h),
+                    end = project(routeStations[i + 1].lat, routeStations[i + 1].lon, w, h),
                     strokeWidth = 10f,
                     cap = StrokeCap.Round
                 )
             }
 
             for (st in stations) {
-                val p = project(st.lat, st.lon)
+                val p = project(st.lat, st.lon, w, h)
                 drawCircle(
                     color = if (c.isLight) Color(0xFF232428) else Color(0xFFF1F5F9),
                     radius = if (st.lines.size > 1) 6.5f else 3.8f,
@@ -511,9 +551,8 @@ private fun OfflineGeoSchematicCanvas(
                 )
             }
 
-            // Active hybrid train markers
             for (tr in activeTrains) {
-                val p = project(tr.lat, tr.lon)
+                val p = project(tr.lat, tr.lon, w, h)
                 val isComm = tr.trackingSource == TrackingSourceType.COMMUNITY_GPS
                 val col = if (isComm) Color(0xFF5865F2) else (lineColorMap[tr.lineId] ?: Color(0xFFF0B232))
                 drawCircle(col.copy(alpha = 0.28f), radius = if (isComm) 16f else 11f, center = p)
@@ -522,7 +561,7 @@ private fun OfflineGeoSchematicCanvas(
             }
 
             if (userLat != null && userLon != null) {
-                val up = project(userLat, userLon)
+                val up = project(userLat, userLon, w, h)
                 drawCircle(Color(0x5523A559), radius = 18f, center = up)
                 drawCircle(Color(0xFF23A559), radius = 8f, center = up)
                 drawCircle(Color.White, radius = 3.5f, center = up)

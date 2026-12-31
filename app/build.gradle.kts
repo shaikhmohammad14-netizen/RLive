@@ -14,8 +14,11 @@ android {
         applicationId = "app.rlive.mumbai"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.2.0"
+
+        val configuredBackend = (project.findProperty("rliveBackendUrl") as? String)?.trim().orEmpty()
+        buildConfigField("String", "RLIVE_BACKEND_URL", "\"${configuredBackend.replace("\"", "")}\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

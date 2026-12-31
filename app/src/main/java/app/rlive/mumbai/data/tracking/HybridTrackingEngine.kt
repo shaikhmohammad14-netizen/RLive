@@ -15,20 +15,26 @@ import android.telephony.CellInfoNr
 import android.telephony.TelephonyManager
 import androidx.core.content.ContextCompat
 import app.rlive.mumbai.core.model.DeviceLocationState
+import app.rlive.mumbai.core.model.Station
+import app.rlive.mumbai.core.util.GeoUtils
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * Battery-efficient hybrid positioning engine with explicit accuracy and bounds validation.
- * IMPORTANT: GPS/GNSS identifies the PASSENGER'S device location, never automatically a train's location.
- * Voluntary sharing requires explicit user consent and never runs unauthorized background tracking.
+ * Battery-efficient hybrid positioning engine with explicit accuracy, age, bounds,
+ * corridor proximity, and impossible-speed validation.
+ *
+ * IMPORTANT: GPS/GNSS identifies the PASSENGER'S device location, never automatically
+ * a train's location. Sharing requires explicit opt-in consent and stops on background.
  */
 class HybridTrackingEngine(private val context: Context) {
 
     companion object {
         const val MAX_ACCEPTED_ACCURACY_METERS = 150f
         const val MAX_STALE_AGE_MS = 120_000L
+        const val MAX_CORRIDOR_DISTANCE_KM = 2.5
+        const val MAX_PLAUSIBLE_SPEED_KMH = 130.0
         private const val MUMBAI_MIN_LAT = 18.70
         private const val MUMBAI_MAX_LAT = 20.12
         private const val MUMBAI_MIN_LON = 72.70
@@ -49,6 +55,31 @@ class HybridTrackingEngine(private val context: Context) {
             val age = nowMs - fixTimeMs
             return age in -30_000L..MAX_STALE_AGE_MS
         }
+
+        /** Rejects impossible teleportation / fake-GPS jumps (> 130 km/h implied speed). */
+        fun isMovementPlausible(
+            prevLat: Double,
+            prevLon: Double,
+            prevTimeMs: Long,
+            newLat: Double,
+            newLon: Double,
+            newTimeMs: Long
+        ): Boolean {
+            val dtMs = newTimeMs - prevTimeMs
+            if (dtMs <= 0L) return false
+            val distKm = GeoUtils.haversineKm(prevLat, prevLon, newLat, newLon)
+            if (distKm < 0.05) return true // stationary jitter inside station
+            val hours = dtMs / 3_600_000.0
+            val speedKmh = distKm / hours
+            return speedKmh <= MAX_PLAUSIBLE_SPEED_KMH
+        }
+
+        /** Rejects fixes more than 2.5 km away from any station on the selected rail/metro line. */
+        fun isNearCorridor(lat: Double, lon: Double, lineStations: List<Station>): Boolean {
+            if (lineStations.isEmpty()) return false
+            val nearestKm = lineStations.minOf { GeoUtils.haversineKm(lat, lon, it.lat, it.lon) }
+            return nearestKm <= MAX_CORRIDOR_DISTANCE_KM
+        }
     }
 
     private val locationManager =
@@ -59,6 +90,9 @@ class HybridTrackingEngine(private val context: Context) {
 
     private var listening = false
     private var sharingListener: ((lat: Double, lon: Double, accuracy: Float, timeMs: Long) -> Unit)? = null
+    private var lastAcceptedLat: Double? = null
+    private var lastAcceptedLon: Double? = null
+    private var lastAcceptedTimeMs: Long? = null
 
     private val listener = object : LocationListener {
         override fun onLocationChanged(location: Location) {
@@ -87,6 +121,11 @@ class HybridTrackingEngine(private val context: Context) {
         callback: ((lat: Double, lon: Double, accuracy: Float, timeMs: Long) -> Unit)?
     ) {
         sharingListener = callback
+        if (callback == null) {
+            lastAcceptedLat = null
+            lastAcceptedLon = null
+            lastAcceptedTimeMs = null
+        }
     }
 
     @SuppressLint("MissingPermission")
@@ -190,9 +229,22 @@ class HybridTrackingEngine(private val context: Context) {
             isWithinMumbaiRegion = inMumbai,
             cellInfoSummary = readCellSummarySafely()
         )
-        if (isValidForCommunityContribution(location.latitude, location.longitude, location.accuracy, location.time)) {
-            sharingListener?.invoke(location.latitude, location.longitude, location.accuracy, location.time)
+        val cb = sharingListener ?: return
+        if (!isValidForCommunityContribution(location.latitude, location.longitude, location.accuracy, location.time)) {
+            return
         }
+        val pLat = lastAcceptedLat
+        val pLon = lastAcceptedLon
+        val pTime = lastAcceptedTimeMs
+        if (pLat != null && pLon != null && pTime != null) {
+            if (!isMovementPlausible(pLat, pLon, pTime, location.latitude, location.longitude, location.time)) {
+                return
+            }
+        }
+        lastAcceptedLat = location.latitude
+        lastAcceptedLon = location.longitude
+        lastAcceptedTimeMs = location.time
+        cb.invoke(location.latitude, location.longitude, location.accuracy, location.time)
     }
 
     @SuppressLint("MissingPermission")

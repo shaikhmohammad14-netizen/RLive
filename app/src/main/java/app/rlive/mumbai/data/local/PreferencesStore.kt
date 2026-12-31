@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import app.rlive.mumbai.BuildConfig
 import app.rlive.mumbai.core.model.AppLanguage
 import app.rlive.mumbai.core.model.AppTheme
 import app.rlive.mumbai.core.model.DepthLevel
@@ -29,10 +30,12 @@ class PreferencesStore(private val context: Context) {
         val NOTIFICATIONS = booleanPreferencesKey("notifications")
         val ANON_REPORTS = booleanPreferencesKey("anon_reports")
         val GPS_SHARING_CONSENT = booleanPreferencesKey("gps_sharing_consent")
+        val BACKEND_URL = stringPreferencesKey("community_backend_url")
         val LAST_SYNC_MS = longPreferencesKey("last_sync_ms")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.dataStore.data.map { p ->
+        val savedBackend = p[Keys.BACKEND_URL]?.trim().orEmpty()
         UserPreferences(
             theme = AppTheme.fromKey(p[Keys.THEME]),
             ambientGradientEnabled = p[Keys.AMBIENT_GRADIENT] ?: true,
@@ -42,7 +45,8 @@ class PreferencesStore(private val context: Context) {
             language = AppLanguage.fromCode(p[Keys.LANGUAGE]),
             notificationsEnabled = p[Keys.NOTIFICATIONS] ?: true,
             shareAnonymousCrowdReports = p[Keys.ANON_REPORTS] ?: false,
-            gpsSharingConsentGranted = p[Keys.GPS_SHARING_CONSENT] ?: false
+            gpsSharingConsentGranted = p[Keys.GPS_SHARING_CONSENT] ?: false,
+            communityBackendUrl = savedBackend.ifEmpty { BuildConfig.RLIVE_BACKEND_URL }
         )
     }
 
@@ -82,6 +86,10 @@ class PreferencesStore(private val context: Context) {
 
     suspend fun setGpsSharingConsent(granted: Boolean) {
         context.dataStore.edit { it[Keys.GPS_SHARING_CONSENT] = granted }
+    }
+
+    suspend fun setCommunityBackendUrl(url: String) {
+        context.dataStore.edit { it[Keys.BACKEND_URL] = url.trim() }
     }
 
     suspend fun setLastSyncMs(ms: Long) {

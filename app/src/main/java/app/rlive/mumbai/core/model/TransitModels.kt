@@ -3,17 +3,17 @@ package app.rlive.mumbai.core.model
 import kotlinx.serialization.Serializable
 
 enum class LiveStatus(val displayLabel: String) {
-    VERIFIED_LIVE("Verified GPS"),
+    VERIFIED_LIVE("LIVE"),
     COMMUNITY_GPS("Community GPS"),
-    ESTIMATED("Estimated Location"),
-    TIMETABLE_BASED("Estimated Location"),
+    ESTIMATED("Estimated"),
+    TIMETABLE_BASED("Estimated"),
     DATA_UNAVAILABLE("Tracking Unavailable")
 }
 
 enum class TrackingSourceType(val displayLabel: String) {
-    VERIFIED_GPS("Verified GPS"),
+    VERIFIED_GPS("LIVE"),
     COMMUNITY_GPS("Community GPS"),
-    ESTIMATED_LOCATION("Estimated Location"),
+    ESTIMATED_LOCATION("Estimated"),
     TRACKING_UNAVAILABLE("Tracking Unavailable")
 }
 
@@ -26,7 +26,7 @@ data class Station(
     val nameMr: String,
     val lat: Double,
     val lon: Double,
-    val network: String, // SUBURBAN or METRO
+    val network: String,
     val lines: List<String>,
     val order: Map<String, Int> = emptyMap()
 ) {
@@ -44,7 +44,7 @@ data class TransitLine(
     val nameHi: String,
     val nameMr: String,
     val shortName: String,
-    val network: String, // SUBURBAN or METRO
+    val network: String,
     val agency: String,
     val colorHex: String,
     val textColorHex: String,
@@ -120,37 +120,97 @@ data class TrainDeparture(
 data class ActiveTrain(
     val trainNumber: String,
     val lineId: String,
-    val directionLabel: String, // e.g., "DOWN → Virar" or "UP → CSMT"
+    val originName: String,
+    val directionLabel: String,
     val headsign: String,
     val isAc: Boolean,
     val isFast: Boolean,
     val previousStation: Station,
-    val currentStation: Station, // last confirmed or nearest interpolated station
+    val currentStation: Station,
     val nextStation: Station,
-    val segmentProgress: Float, // 0f..1f between previousStation and nextStation
+    val segmentProgress: Float,
+    val overallProgress: Float,
     val lat: Double,
     val lon: Double,
     val etaNextSeconds: Int,
-    val delayMinutes: Int?, // null = no live delay data available
+    val delayMinutes: Int?,
     val delayNote: String,
     val trackingSource: TrackingSourceType,
-    val confidencePercent: Int, // 0..100 honest confidence score
+    val confidencePercent: Int,
     val communityContributors: Int = 0,
+    val isCrossDeviceShared: Boolean = false,
     val lastUpdatedMs: Long,
     val sourceLabel: String
 )
 
+data class TrainStopStatus(
+    val sequence: Int,
+    val station: Station,
+    val distanceFromOriginKm: Double,
+    val scheduledArrSec: Int?,
+    val scheduledDepSec: Int?,
+    val estimatedArrSec: Int?,
+    val estimatedDepSec: Int?,
+    val actualArrSec: Int?,
+    val actualDepSec: Int?,
+    val delayMinutes: Int?,
+    val isPassed: Boolean,
+    val isCurrent: Boolean,
+    val isNext: Boolean,
+    val isOrigin: Boolean,
+    val isDestination: Boolean
+)
+
+data class TrainRunningStatus(
+    val trainNumber: String,
+    val trainName: String,
+    val lineId: String,
+    val serviceId: String,
+    val originStation: Station,
+    val destinationStation: Station,
+    val directionLabel: String,
+    val isAc: Boolean,
+    val isFast: Boolean,
+    val currentLocationLabel: String,
+    val previousStation: Station,
+    val currentStation: Station,
+    val nextStation: Station,
+    val currentStopIndex: Int,
+    val segmentProgress: Float,
+    val overallProgress: Float,
+    val totalDistanceKm: Double,
+    val delayMinutes: Int?,
+    val delayNote: String,
+    val trackingSource: TrackingSourceType,
+    val confidencePercent: Int,
+    val communityContributors: Int,
+    val isCrossDeviceShared: Boolean,
+    val lastUpdatedMs: Long,
+    val sourceLabel: String,
+    val stops: List<TrainStopStatus>
+)
+
+@Serializable
 data class CommunityGpsPing(
     val id: Long = 0,
-    val sessionHash: String, // anonymized random per-session token (no PII/IMEI/account)
+    val sessionHash: String,
     val lineId: String,
-    val trainNumber: String?,
+    val trainNumber: String? = null,
     val nearestStationId: String,
     val nearestStationName: String,
     val lat: Double,
     val lon: Double,
     val accuracyMeters: Float,
-    val reportedAtMs: Long
+    val reportedAtMs: Long,
+    val fromRemoteBackend: Boolean = false
+)
+
+data class BackendSyncResult(
+    val configured: Boolean,
+    val reachable: Boolean,
+    val uploadedCount: Int = 0,
+    val fetchedPings: List<CommunityGpsPing> = emptyList(),
+    val statusMessage: String
 )
 
 data class JourneyLeg(
@@ -193,10 +253,14 @@ data class DeviceLocationState(
 data class LiveSharingState(
     val isSharing: Boolean = false,
     val hasConsent: Boolean = false,
+    val isCrossDeviceBackendConfigured: Boolean = false,
+    val backendStatus: String = "Local-only (no cross-device backend URL configured)",
     val selectedLineId: String = "WR",
     val selectedTrainNumber: String = "",
     val sessionHash: String = "",
     val pingsRecorded: Int = 0,
+    val pingsUploaded: Int = 0,
+    val pingsRejected: Int = 0,
     val lastAcceptedMs: Long? = null,
     val statusMessage: String = "Not sharing. Voluntary opt-in only."
 )

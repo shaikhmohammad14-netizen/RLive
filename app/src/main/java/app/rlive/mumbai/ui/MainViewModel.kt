@@ -20,6 +20,7 @@ import app.rlive.mumbai.core.model.LiveSharingState
 import app.rlive.mumbai.core.model.ServiceNotice
 import app.rlive.mumbai.core.model.Station
 import app.rlive.mumbai.core.model.TrainDeparture
+import app.rlive.mumbai.core.model.TrainRunningStatus
 import app.rlive.mumbai.core.model.TransitLine
 import app.rlive.mumbai.core.model.UserPreferences
 import app.rlive.mumbai.data.local.RecentSearchEntity
@@ -81,6 +82,9 @@ class RLiveViewModel(application: Application) : AndroidViewModel(application) {
     private val _selectedJourney = MutableStateFlow<JourneyOption?>(null)
     val selectedJourney: StateFlow<JourneyOption?> = _selectedJourney.asStateFlow()
 
+    private val _selectedTrainStatus = MutableStateFlow<TrainRunningStatus?>(null)
+    val selectedTrainStatus: StateFlow<TrainRunningStatus?> = _selectedTrainStatus.asStateFlow()
+
     private val _liveLineFilter = MutableStateFlow("ALL")
     val liveLineFilter: StateFlow<String> = _liveLineFilter.asStateFlow()
 
@@ -119,8 +123,13 @@ class RLiveViewModel(application: Application) : AndroidViewModel(application) {
             repo.ensureInitialized()
             val defaultLive = repo.getStationById("DDR") ?: repo.stations.value.firstOrNull()
             _liveStation.value = defaultLive
-            val consent = prefs.preferencesFlow.first().gpsSharingConsentGranted
-            _sharingState.value = _sharingState.value.copy(hasConsent = consent)
+            val p = prefs.preferencesFlow.first()
+            val backendReady = repo.isBackendConfigured(p.communityBackendUrl)
+            _sharingState.value = _sharingState.value.copy(
+                hasConsent = p.gpsSharingConsentGranted,
+                isCrossDeviceBackendConfigured = backendReady,
+                backendStatus = if (backendReady) "Cross-device backend configured" else "Local-only (no cross-device backend URL configured)"
+            )
             refreshLiveDepartures()
             refreshActiveTrains()
             trackingEngine.refreshSnapshot()
@@ -203,6 +212,34 @@ class RLiveViewModel(application: Application) : AndroidViewModel(application) {
         _mapRouteStations.value = pts
     }
 
+    fun openTrainRunningStatus(trainNumber: String, lineId: String, onLoaded: (TrainRunningStatus) -> Unit = {}) {
+        viewModelScope.launch {
+            val status = repo.getTrainRunningStatus(trainNumber, lineId)
+            if (status != null) {
+                _selectedTrainStatus.value = status
+                // Highlight the train's full route stops on map too!
+                _mapRouteStations.value = status.stops.map { it.station }
+                onLoaded(status)
+            } else {
+                _lastNoticeMessage.value = "Detailed timetable timeline unavailable for #$trainNumber ($lineId)"
+            }
+        }
+    }
+
+    fun refreshSelectedTrainStatus() {
+        val cur = _selectedTrainStatus.value ?: return
+        viewModelScope.launch {
+            if (isOnline.value) {
+                repo.syncRemoteCommunityPings(cur.lineId)
+            }
+            val updated = repo.getTrainRunningStatus(cur.trainNumber, cur.lineId)
+            if (updated != null) {
+                _selectedTrainStatus.value = updated
+            }
+            refreshActiveTrains()
+        }
+    }
+
     fun focusStationOnMap(station: Station) {
         _mapFocusStationId.value = station.id
         _mapRouteStations.value = emptyList()
@@ -253,7 +290,7 @@ class RLiveViewModel(application: Application) : AndroidViewModel(application) {
                     lineFilter = _liveLineFilter.value,
                     query = _liveTrainQuery.value,
                     acOnly = _acOnlyFilter.value,
-                    limit = 50
+                    limit = 100
                 )
                 _activeTrains.value = list
             } catch (e: Exception) {
@@ -270,36 +307,61 @@ class RLiveViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 if (isOnline.value) {
                     val f = repo.refreshFeedStatus()
-                    _lastNoticeMessage.value = "Checked (${f.gtfsVersion}) • Official GPS: Tracking Unavailable"
+                    val remote = repo.syncRemoteCommunityPings(_liveLineFilter.value)
+                    _sharingState.value = _sharingState.value.copy(
+                        isCrossDeviceBackendConfigured = remote.configured,
+                        backendStatus = remote.statusMessage
+                    )
+                    _lastNoticeMessage.value = if (remote.configured) {
+                        "Synced (${f.gtfsVersion}) • ${remote.statusMessage}"
+                    } else {
+                        "Checked (${f.gtfsVersion}) • Official GPS unavailable · local-only mode"
+                    }
                 } else {
-                    _lastNoticeMessage.value = "Offline — showing cached timetables & local Community GPS"
+                    _lastNoticeMessage.value = "Offline — showing cached timetables & local observations"
                 }
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 _liveErrorMessage.value = "Offline or unreachable feed. Using cached data."
             } finally {
                 _isRefreshingFeed.value = false
                 refreshLiveDepartures()
                 refreshActiveTrains()
+                refreshSelectedTrainStatus()
             }
         }
     }
 
-    // Voluntary Passenger GPS Sharing (strictly opt-in!)
     fun setGpsSharingConsent(granted: Boolean) {
         viewModelScope.launch {
             prefs.setGpsSharingConsent(granted)
             _sharingState.value = _sharingState.value.copy(
                 hasConsent = granted,
-                statusMessage = if (granted) "Consent granted. You can start voluntary GPS sharing."
+                statusMessage = if (granted) "Consent granted. Tap Start Sharing when on a train."
                 else "Consent revoked. Sharing stopped."
             )
-            if (!granted) {
-                stopVoluntaryGpsSharing()
-            }
+            if (!granted) stopVoluntaryGpsSharing()
         }
     }
 
-    fun updateSharingTarget(lineId: String, trainNumber: String) {
+    fun setCommunityBackendUrl(url: String) {
+        viewModelScope.launch {
+            val clean = url.trim().removeSuffix("/")
+            if (clean.isNotEmpty() && !repo.isBackendConfigured(clean)) {
+                _lastNoticeMessage.value = "Backend URL must start with https://"
+                return@launch
+            }
+            prefs.setCommunityBackendUrl(clean)
+            val configured = repo.isBackendConfigured(clean)
+            _sharingState.value = _sharingState.value.copy(
+                isCrossDeviceBackendConfigured = configured,
+                backendStatus = if (configured) "Configured: $clean" else "Local-only (no cross-device backend URL configured)"
+            )
+            _lastNoticeMessage.value = if (configured) "Cross-device HTTPS backend saved" else "Switched to local-only mode"
+            refreshActiveTrains()
+        }
+    }
+
+    fun prepareShareForTrain(lineId: String, trainNumber: String) {
         _sharingState.value = _sharingState.value.copy(
             selectedLineId = lineId,
             selectedTrainNumber = trainNumber
@@ -317,20 +379,28 @@ class RLiveViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         val sessionHash = UUID.randomUUID().toString().replace("-", "").take(12)
+        val isCrossDevice = repo.isBackendConfigured(preferences.value.communityBackendUrl)
         _sharingState.value = _sharingState.value.copy(
             isSharing = true,
             hasConsent = true,
+            isCrossDeviceBackendConfigured = isCrossDevice,
             selectedLineId = lineId,
             selectedTrainNumber = trainNumber.trim(),
             sessionHash = sessionHash,
-            statusMessage = "Sharing locally (anonymized #$sessionHash). Waiting for accurate GPS fix (≤150m)…"
+            pingsUploaded = 0,
+            pingsRejected = 0,
+            statusMessage = if (isCrossDevice) {
+                "Sharing via HTTPS backend (#$sessionHash). Waiting for accurate fix (≤150m)…"
+            } else {
+                "Recording locally ONLY (#$sessionHash — no backend configured). Waiting for accurate fix (≤150m)…"
+            }
         )
 
         trackingEngine.setSharingCallback { lat, lon, acc, timeMs ->
             val current = _sharingState.value
             if (!current.isSharing) return@setSharingCallback
             viewModelScope.launch {
-                val ping = repo.recordCommunityGpsPing(
+                val (ping, sync) = repo.recordCommunityGpsPing(
                     sessionHash = current.sessionHash,
                     lineId = current.selectedLineId,
                     trainNumber = current.selectedTrainNumber.takeIf { it.isNotBlank() },
@@ -342,10 +412,18 @@ class RLiveViewModel(application: Application) : AndroidViewModel(application) {
                 if (ping != null) {
                     _sharingState.value = _sharingState.value.copy(
                         pingsRecorded = current.pingsRecorded + 1,
+                        pingsUploaded = current.pingsUploaded + sync.uploadedCount,
                         lastAcceptedMs = timeMs,
-                        statusMessage = "Accepted fix near ${ping.nearestStationName} (±${acc.toInt()} m) • stored locally"
+                        backendStatus = sync.statusMessage,
+                        statusMessage = "Accepted near ${ping.nearestStationName} (±${acc.toInt()}m) • ${if (sync.uploadedCount > 0) "uploaded" else "local only"}"
                     )
                     refreshActiveTrains()
+                    refreshSelectedTrainStatus()
+                } else {
+                    _sharingState.value = _sharingState.value.copy(
+                        pingsRejected = current.pingsRejected + 1,
+                        statusMessage = sync.statusMessage
+                    )
                 }
             }
         }
@@ -365,6 +443,7 @@ class RLiveViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repo.clearCommunityGpsPings()
             refreshActiveTrains()
+            refreshSelectedTrainStatus()
             _lastNoticeMessage.value = "Local Community GPS observations cleared"
         }
     }
@@ -414,14 +493,10 @@ class RLiveViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onAppBackgrounded() {
-        // Never track passengers silently in the background
-        if (_sharingState.value.isSharing) {
-            stopVoluntaryGpsSharing()
-        }
+        if (_sharingState.value.isSharing) stopVoluntaryGpsSharing()
         trackingEngine.stopUpdates()
     }
 
-    // Persistent appearance & app settings
     fun setTheme(theme: AppTheme) { viewModelScope.launch { prefs.setTheme(theme) } }
     fun setAmbientGradient(enabled: Boolean) { viewModelScope.launch { prefs.setAmbientGradient(enabled) } }
     fun setGradientIntensity(intensity: GradientIntensity) { viewModelScope.launch { prefs.setGradientIntensity(intensity) } }

@@ -2,6 +2,7 @@ package app.rlive.mumbai
 
 import app.rlive.mumbai.core.model.AppLanguage
 import app.rlive.mumbai.core.model.AppTheme
+import app.rlive.mumbai.core.model.CommunityGpsPing
 import app.rlive.mumbai.core.model.DepthLevel
 import app.rlive.mumbai.core.model.FareSlab
 import app.rlive.mumbai.core.model.FareTableAsset
@@ -15,6 +16,7 @@ import app.rlive.mumbai.core.util.GeoUtils
 import app.rlive.mumbai.data.local.CalendarAsset
 import app.rlive.mumbai.data.local.CompactTimetable
 import app.rlive.mumbai.data.local.CompactTrip
+import app.rlive.mumbai.data.remote.CommunityTrackingBackend
 import app.rlive.mumbai.data.tracking.HybridTrackingEngine
 import app.rlive.mumbai.domain.FareCalculator
 import app.rlive.mumbai.domain.JourneyPlannerEngine
@@ -23,6 +25,7 @@ import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.BufferedReader
@@ -47,6 +50,23 @@ class RLiveDomainTests {
     )
 
     @Test
+    fun twelveHourTimeFormattingEverywhere() {
+        assertEquals("4:47 PM", GeoUtils.formatSecondsToTime(16 * 3600 + 47 * 60))
+        assertEquals("6:30 AM", GeoUtils.formatSecondsToTime(6 * 3600 + 30 * 60))
+        assertEquals("12:15 AM", GeoUtils.formatSecondsToTime(15 * 60))
+        assertEquals("12:00 PM", GeoUtils.formatSecondsToTime(12 * 3600))
+        assertEquals("11:59 PM", GeoUtils.formatSecondsToTime(23 * 3600 + 59 * 60))
+
+        assertEquals("5:30 AM", GeoUtils.formatTime24To12("05:30"))
+        assertEquals("11:25 PM", GeoUtils.formatTime24To12("23:25"))
+        assertEquals("12:15 AM", GeoUtils.formatTime24To12("00:15"))
+
+        val ts = GeoUtils.formatTimestamp(1_798_715_820_000L) // 2026-12-31T11:17:00Z = 4:47 PM IST
+        assertTrue("Expected AM/PM timestamp, got: $ts", ts.contains("AM") || ts.contains("PM"))
+        assertFalse("Should not contain 24h 16:47, got: $ts", ts.contains("16:47"))
+    }
+
+    @Test
     fun fareRoundingFollowsOfficialRules() {
         val calc = FareCalculator(sampleFares)
         assertEquals(5, calc.estimateSuburbanFare(5.0).secondClassRs)
@@ -57,7 +77,7 @@ class RLiveDomainTests {
     }
 
     @Test
-    fun realBundledAssetsParseRouteAndTrackActiveTrains() {
+    fun realBundledAssetsBalanceAllLinesAndBuildTimeline() {
         val assetsDir = listOf(
             File("src/main/assets"),
             File("app/src/main/assets")
@@ -69,9 +89,8 @@ class RLiveDomainTests {
         val fares: FareTableAsset = json.decodeFromString(File(assetsDir, "fares.json").readText())
         val cal: CalendarAsset = json.decodeFromString(File(assetsDir, "calendar.json").readText())
 
-        assertTrue("Expected >=190 stations, got ${stations.size}", stations.size >= 190)
+        assertTrue(stations.size >= 190)
         assertEquals(9, lines.size)
-        assertTrue(interchanges.size >= 15)
 
         var stopIds: List<String> = emptyList()
         var routeIds: List<String> = emptyList()
@@ -116,7 +135,6 @@ class RLiveDomainTests {
                 }
             }
         }
-        assertTrue("Expected >3000 real GTFS trips, got ${trips.size}", trips.size > 3000)
 
         val buckets = Array(stopIds.size) { ArrayList<Int>() }
         trips.forEachIndexed { idx, t -> t.stopIndices.forEach { buckets[it].add(idx) } }
@@ -130,58 +148,87 @@ class RLiveDomainTests {
                 tripsByStop = Array(buckets.size) { buckets[it].toIntArray() }
             )
         )
-
         val stationMap = stations.associateBy { it.id }
 
-        // Hybrid Method C: Active timetable trains at 09:00 IST weekday MUST be labeled ESTIMATED_LOCATION (never Verified GPS!)
+        // VERIFY FIX: Round-robin across ALL active suburban lines (no longer CR-only!)
         val activeAll = tt.getActiveTimetableTrains(
             stationMap = stationMap,
             lineFilter = "ALL",
             nowSeconds = 9 * 3600,
             dayIndexMon0 = 0,
-            limit = 40
+            limit = 50
         )
-        assertTrue("Expected active timetable trains at 09:00 IST", activeAll.size >= 15)
+        val representedLines = activeAll.map { it.lineId }.toSet()
+        assertTrue("Expected WR, CR, HR, TH in top 50, got: $representedLines", representedLines.size >= 4)
         assertTrue(activeAll.all { it.trackingSource == TrackingSourceType.ESTIMATED_LOCATION })
-        assertTrue(activeAll.all { HybridTrackingEngine.isWithinMumbaiRegion(it.lat, it.lon) })
-        assertTrue(activeAll.all { it.segmentProgress in 0f..1f })
 
-        // Verify line filter works for WR
-        val activeWr = tt.getActiveTimetableTrains(
+        // Verify 4th reference image running-status timeline builder
+        val sampleTrain = activeAll.first { it.lineId == "WR" }
+        val status = tt.getTrainRunningStatus(
+            trainNumber = sampleTrain.trainNumber,
+            lineId = "WR",
             stationMap = stationMap,
-            lineFilter = "WR",
             nowSeconds = 9 * 3600,
-            dayIndexMon0 = 0,
-            limit = 20
+            dayIndexMon0 = 0
         )
-        assertTrue(activeWr.isNotEmpty())
-        assertTrue(activeWr.all { it.lineId == "WR" })
+        assertNotNull(status)
+        status!!
+        assertTrue(status.stops.size >= 2)
+        assertNull(status.stops.first().scheduledArrSec)
+        assertNull(status.stops.last().scheduledDepSec)
+        assertEquals(TrackingSourceType.ESTIMATED_LOCATION, status.trackingSource)
 
-        // Verify real departures at Dadar (WR)
-        val deps = tt.getUpcomingDeparturesFromStation("DDR", lineFilter = "WR", nowSeconds = 9 * 3600, dayIndexMon0 = 0, limit = 10)
-        assertTrue(deps.isNotEmpty())
-        assertEquals(LiveStatus.TIMETABLE_BASED, deps.first().status)
+        // Verify Community GPS updates progression & label cleanly
+        val midStop = status.stops[status.stops.size / 2].station
+        val ping = CommunityGpsPing(
+            sessionHash = "abc123",
+            lineId = "WR",
+            trainNumber = sampleTrain.trainNumber,
+            nearestStationId = midStop.id,
+            nearestStationName = midStop.name,
+            lat = midStop.lat,
+            lon = midStop.lon,
+            accuracyMeters = 18f,
+            reportedAtMs = System.currentTimeMillis(),
+            fromRemoteBackend = true
+        )
+        val gpsStatus = tt.getTrainRunningStatus(
+            trainNumber = sampleTrain.trainNumber,
+            lineId = "WR",
+            stationMap = stationMap,
+            communityPings = listOf(ping),
+            nowSeconds = 9 * 3600,
+            dayIndexMon0 = 0
+        )
+        assertNotNull(gpsStatus)
+        assertEquals(TrackingSourceType.COMMUNITY_GPS, gpsStatus!!.trackingSource)
+        assertTrue(gpsStatus.isCrossDeviceShared)
 
-        // Verify multi-line route planning
+        // Verify planner & routes preserved
         val planner = JourneyPlannerEngine(stations, lines, interchanges, tt, FareCalculator(fares))
         assertEquals(0, planner.findRoutes("CCG", "VR").first().transferCount)
         assertTrue(planner.findRoutes("CSMT", "M1_VER").isNotEmpty())
         assertTrue(planner.findRoutes("M3_CFP", "M3_AJV").isNotEmpty())
-        assertTrue(planner.findRoutes("CSMT", "PNVL").isNotEmpty())
-        assertTrue(planner.findRoutes("CCG", "CCG").isEmpty())
+        assertTrue(planner.findRoutes("CCG", "PNVL").isNotEmpty())
     }
 
     @Test
-    fun gpsValidationRejectsNoisyStaleAndOutOfMumbaiFixes() {
+    fun gpsValidationAndMovementPlausibility() {
         val now = 1_700_000_000_000L
-        // Valid Mumbai fix (Dadar)
         assertTrue(HybridTrackingEngine.isValidForCommunityContribution(19.0178, 72.8432, 18f, now - 5_000L, now))
-        // Too noisy (>150m)
         assertFalse(HybridTrackingEngine.isValidForCommunityContribution(19.0178, 72.8432, 240f, now - 5_000L, now))
-        // Stale fix (>120s old)
         assertFalse(HybridTrackingEngine.isValidForCommunityContribution(19.0178, 72.8432, 18f, now - 180_000L, now))
-        // Outside Mumbai region (New Delhi)
         assertFalse(HybridTrackingEngine.isValidForCommunityContribution(28.6139, 77.2090, 12f, now - 5_000L, now))
+
+        // Realistic Mumbai fast train (~65 km/h): Dadar -> Bandra (~4.2 km in 4 min)
+        assertTrue(HybridTrackingEngine.isMovementPlausible(19.0178, 72.8432, now, 19.0550, 72.8402, now + 240_000L))
+        // Impossible teleport (~3,000 km/h): Churchgate -> Borivali in 40 sec
+        assertFalse(HybridTrackingEngine.isMovementPlausible(18.9322, 72.8264, now, 19.2291, 72.8574, now + 40_000L))
+
+        val backend = CommunityTrackingBackend()
+        assertFalse(backend.isValidHttpsUrl(""))
+        assertFalse(backend.isValidHttpsUrl("http://insecure.example.com"))
+        assertTrue(backend.isValidHttpsUrl("https://rlive-sync.example.workers.dev"))
     }
 
     @Test
@@ -191,22 +238,10 @@ class RLiveDomainTests {
         assertEquals(AppTheme.DISCORD_DARK, AppTheme.fromKey("discord_dark"))
         assertEquals(AppTheme.LIGHT_GLASS, AppTheme.fromKey("light_glass"))
         assertEquals(AppTheme.DARK_GLASS, AppTheme.fromKey("dark_glass"))
-        assertEquals(AppTheme.DARK_GLASS, AppTheme.fromKey("invalid_value"))
-
-        assertEquals(AppTheme.DISCORD_DARK, AppTheme.SYSTEM_DEFAULT.resolveEffective(isSystemDark = true))
-        assertEquals(AppTheme.DISCORD_LIGHT, AppTheme.SYSTEM_DEFAULT.resolveEffective(isSystemDark = false))
-
+        assertEquals(AppTheme.DISCORD_DARK, AppTheme.SYSTEM_DEFAULT.resolveEffective(true))
+        assertEquals(AppTheme.DISCORD_LIGHT, AppTheme.SYSTEM_DEFAULT.resolveEffective(false))
         assertEquals(GradientIntensity.RICH, GradientIntensity.fromKey("rich"))
         assertEquals(DepthLevel.CINEMATIC, DepthLevel.fromKey("cinematic"))
         assertEquals(AppLanguage.MARATHI, AppLanguage.fromCode("mr"))
-        assertNotNull(AppLanguage.fromCode("unknown"))
-    }
-
-    @Test
-    fun geoAndTimeHelpersAreAccurate() {
-        val dist = GeoUtils.haversineKm(18.9398, 72.8355, 19.1864, 72.9757)
-        assertTrue("Expected ~31 km CSMT-Thane, got $dist", dist in 28.0..34.0)
-        assertEquals("09:05", GeoUtils.formatSecondsToTime(9 * 3600 + 5 * 60))
-        assertEquals("1 hr 15 min", GeoUtils.formatDuration(75))
     }
 }

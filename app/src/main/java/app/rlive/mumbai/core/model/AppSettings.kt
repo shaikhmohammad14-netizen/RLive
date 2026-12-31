@@ -60,5 +60,6 @@ data class UserPreferences(
     val language: AppLanguage = AppLanguage.ENGLISH,
     val notificationsEnabled: Boolean = true,
     val shareAnonymousCrowdReports: Boolean = false,
-    val gpsSharingConsentGranted: Boolean = false
+    val gpsSharingConsentGranted: Boolean = false,
+    val communityBackendUrl: String = ""
 )

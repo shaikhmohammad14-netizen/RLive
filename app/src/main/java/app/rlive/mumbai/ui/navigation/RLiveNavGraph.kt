@@ -28,6 +28,7 @@ import app.rlive.mumbai.ui.background.MumbaiTrainBackdrop
 import app.rlive.mumbai.ui.screens.explore.ExploreScreen
 import app.rlive.mumbai.ui.screens.home.HomeScreen
 import app.rlive.mumbai.ui.screens.live.LiveScreen
+import app.rlive.mumbai.ui.screens.live.TrainRunningStatusScreen
 import app.rlive.mumbai.ui.screens.map.MapViewScreen
 import app.rlive.mumbai.ui.screens.planner.JourneyDetailScreen
 import app.rlive.mumbai.ui.screens.planner.PlannerScreen
@@ -38,6 +39,7 @@ sealed class OverlayRoute {
     data object None : OverlayRoute()
     data class StationDetail(val station: Station) : OverlayRoute()
     data object JourneyDetail : OverlayRoute()
+    data object TrainStatus : OverlayRoute()
     data object MapView : OverlayRoute()
     data object Settings : OverlayRoute()
 }
@@ -49,6 +51,7 @@ fun RLiveNavHost(viewModel: RLiveViewModel) {
     var scrollProgress by remember { mutableFloatStateOf(0f) }
 
     val selectedJourney by viewModel.selectedJourney.collectAsState()
+    val selectedTrainStatus by viewModel.selectedTrainStatus.collectAsState()
     val noticeMsg by viewModel.lastNoticeMessage.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -61,8 +64,7 @@ fun RLiveNavHost(viewModel: RLiveViewModel) {
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // Persistent fixed full-screen 3D Mumbai local train backdrop (hidden only inside full-screen MapView)
-        if (overlay !is OverlayRoute.MapView) {
+        if (overlay !is OverlayRoute.MapView && overlay !is OverlayRoute.TrainStatus) {
             MumbaiTrainBackdrop(scrollProgress = scrollProgress)
         }
 
@@ -80,8 +82,33 @@ fun RLiveNavHost(viewModel: RLiveViewModel) {
                     is OverlayRoute.MapView -> {
                         MapViewScreen(
                             viewModel = viewModel,
-                            onBack = { overlay = OverlayRoute.None }
+                            onBack = { overlay = OverlayRoute.None },
+                            onSelectTrain = { trainNumber, lineId ->
+                                viewModel.openTrainRunningStatus(trainNumber, lineId) {
+                                    overlay = OverlayRoute.TrainStatus
+                                }
+                            }
                         )
+                    }
+
+                    is OverlayRoute.TrainStatus -> {
+                        val st = selectedTrainStatus
+                        if (st != null) {
+                            TrainRunningStatusScreen(
+                                status = st,
+                                line = viewModel.getLineById(st.lineId),
+                                onBack = { overlay = OverlayRoute.None },
+                                onRefresh = { viewModel.refreshSelectedTrainStatus() },
+                                onOpenMap = { overlay = OverlayRoute.MapView },
+                                onShareGps = { lineId, trainNumber ->
+                                    viewModel.prepareShareForTrain(lineId, trainNumber)
+                                    overlay = OverlayRoute.None
+                                    currentTab = NavTab.LIVE
+                                }
+                            )
+                        } else {
+                            overlay = OverlayRoute.None
+                        }
                     }
 
                     is OverlayRoute.Settings -> {
@@ -163,7 +190,13 @@ fun RLiveNavHost(viewModel: RLiveViewModel) {
                                     onOpenMap = {
                                         viewModel.clearMapRoute()
                                         overlay = OverlayRoute.MapView
-                                    }
+                                    },
+                                    onOpenTrainStatus = { trainNumber, lineId ->
+                                        viewModel.openTrainRunningStatus(trainNumber, lineId) {
+                                            overlay = OverlayRoute.TrainStatus
+                                        }
+                                    },
+                                    onOpenSettings = { overlay = OverlayRoute.Settings }
                                 )
 
                                 NavTab.EXPLORE -> ExploreScreen(

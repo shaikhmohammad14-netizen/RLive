@@ -220,7 +220,7 @@ fun StationDetailScreen(
                 if (station.network == "METRO") {
                     val metroLine = station.lines.firstOrNull()?.let { lineMap[it] }
                     Text(
-                        text = "Metro station (${metroLine?.name ?: "Mumbai Metro"}).\nOperating window: ${metroLine?.firstTrain ?: "05:30"} – ${metroLine?.lastTrain ?: "23:00"} IST.\nTypical headway: every ${metroLine?.peakHeadwayMin ?: 5}–${metroLine?.offPeakHeadwayMin ?: 8} min.",
+                        text = "Metro station (${metroLine?.name ?: "Mumbai Metro"}).\nOperating window: ${GeoUtils.formatTime24To12(metroLine?.firstTrain ?: "05:30")} – ${GeoUtils.formatTime24To12(metroLine?.lastTrain ?: "23:00")} IST.\nTypical headway: every ${metroLine?.peakHeadwayMin ?: 5}–${metroLine?.offPeakHeadwayMin ?: 8} min.",
                         style = MaterialTheme.typography.bodySmall,
                         color = c.textSecondary
                     )

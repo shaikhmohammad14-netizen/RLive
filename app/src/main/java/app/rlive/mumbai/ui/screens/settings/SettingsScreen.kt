@@ -78,6 +78,7 @@ fun SettingsScreen(
 
     var showAbout by remember { mutableStateOf(false) }
     var showPrivacy by remember { mutableStateOf(false) }
+    var showBackendDialog by remember { mutableStateOf(false) }
 
     val locLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -257,10 +258,40 @@ fun SettingsScreen(
 
                 SettingToggleRow(
                     title = "Voluntary GPS Sharing Consent",
-                    subtitle = "Opt-in anonymized session pings on Live tab (≤150m, local only)",
+                    subtitle = "Opt-in anonymized session pings on Live tab (≤150m)",
                     checked = prefs.gpsSharingConsentGranted,
                     onCheckedChange = { viewModel.setGpsSharingConsent(it) }
                 )
+
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(c.inputFill)
+                        .clickable { showBackendDialog = true }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Cross-Device GPS Backend",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = c.textPrimary
+                        )
+                        Text(
+                            text = prefs.communityBackendUrl.ifBlank { "Not configured (local-only mode)" },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = c.textSecondary
+                        )
+                    }
+                    Text(
+                        text = if (prefs.communityBackendUrl.isBlank()) "Configure" else "Edit",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = c.accentText
+                    )
+                }
 
                 Spacer(Modifier.height(12.dp))
                 ThinGlassDivider()
@@ -386,6 +417,44 @@ fun SettingsScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showAbout = false }) { Text("OK", color = c.accentText) }
+            }
+        )
+    }
+
+    if (showBackendDialog) {
+        var urlDraft by remember(prefs.communityBackendUrl) { mutableStateOf(prefs.communityBackendUrl) }
+        AlertDialog(
+            onDismissRequest = { showBackendDialog = false },
+            containerColor = c.glassSurfaceElevated,
+            titleContentColor = c.textPrimary,
+            textContentColor = c.textSecondary,
+            title = { Text("Cross-Device GPS Backend URL") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Enter your deployed RLive HTTPS backend URL (e.g., Cloudflare Worker from backend/worker.js). Leave blank for honest local-only mode.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    androidx.compose.material3.OutlinedTextField(
+                        value = urlDraft,
+                        onValueChange = { urlDraft = it },
+                        placeholder = { Text("https://rlive-sync.<your-domain>.workers.dev") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.setCommunityBackendUrl(urlDraft)
+                    showBackendDialog = false
+                }) { Text("Save", color = c.accentText) }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    viewModel.setCommunityBackendUrl("")
+                    showBackendDialog = false
+                }) { Text("Local Only", color = c.textSecondary) }
             }
         )
     }

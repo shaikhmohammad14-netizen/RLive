@@ -102,7 +102,9 @@ import kotlin.math.hypot
 fun LiveScreen(
     viewModel: RLiveViewModel,
     onScrollProgress: (Float) -> Unit,
-    onOpenMap: () -> Unit
+    onOpenMap: () -> Unit,
+    onOpenTrainStatus: (trainNumber: String, lineId: String) -> Unit,
+    onOpenSettings: () -> Unit
 ) {
     val c = RLiveTheme.colors
     val lang = RLiveTheme.preferences.language
@@ -332,7 +334,7 @@ fun LiveScreen(
                             lineFilter = liveLineFilter,
                             userLat = deviceLoc.lat,
                             userLon = deviceLoc.lon,
-                            onTrainTapped = { selectedTrain = it },
+                            onTrainTapped = { onOpenTrainStatus(it.trainNumber, it.lineId) },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(250.dp)
@@ -340,7 +342,7 @@ fun LiveScreen(
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            text = "Pinch/drag to zoom • Tap a train marker for ETA & source • © OpenStreetMap contributors",
+                            text = "Pinch/drag to zoom • Tap a train marker for live running status • © OpenStreetMap contributors",
                             style = MaterialTheme.typography.labelSmall,
                             color = c.textMuted
                         )
@@ -396,7 +398,7 @@ fun LiveScreen(
                             ) {
                                 Text(
                                     text = if (selectedLine?.network == "METRO") {
-                                        "${selectedLine.name}: Per-minute Metro GTFS is unavailable. Reference headway every ${selectedLine.peakHeadwayMin}–${selectedLine.offPeakHeadwayMin} min (${selectedLine.firstTrain}–${selectedLine.lastTrain})."
+                                        "${selectedLine.name}: Per-minute Metro GTFS is unavailable. Reference headway every ${selectedLine.peakHeadwayMin}–${selectedLine.offPeakHeadwayMin} min (${GeoUtils.formatTime24To12(selectedLine.firstTrain)} – ${GeoUtils.formatTime24To12(selectedLine.lastTrain)})."
                                     } else {
                                         "No active trains match this filter right now. Check the Departures tab or try another line."
                                     },
@@ -415,7 +417,7 @@ fun LiveScreen(
                         ActiveTrainCard(
                             train = train,
                             line = ln,
-                            onClick = { selectedTrain = train }
+                            onClick = { onOpenTrainStatus(train.trainNumber, train.lineId) }
                         )
                     }
                 }
@@ -479,7 +481,7 @@ fun LiveScreen(
                             }
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                text = "${selectedLine.terminals}\nOperating hours: ${selectedLine.firstTrain} – ${selectedLine.lastTrain} IST\nTypical headway: every ${selectedLine.peakHeadwayMin} min (peak) / ${selectedLine.offPeakHeadwayMin} min (off-peak).",
+                                text = "${selectedLine.terminals}\nOperating hours: ${GeoUtils.formatTime24To12(selectedLine.firstTrain)} – ${GeoUtils.formatTime24To12(selectedLine.lastTrain)} IST\nTypical headway: every ${selectedLine.peakHeadwayMin} min (peak) / ${selectedLine.offPeakHeadwayMin} min (off-peak).",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = c.textSecondary
                             )
@@ -569,10 +571,26 @@ fun LiveScreen(
                         }
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            text = "Strictly opt-in. Fixes worse than ±150m or outside Mumbai are rejected automatically. Anonymized session tokens are stored locally on-device (expires after 15 min; never tracks silently in background).",
+                            text = if (sharingState.isCrossDeviceBackendConfigured) {
+                                "Cross-device HTTPS backend active: ${sharingState.backendStatus}\nAnonymized pings (≤150m accuracy, ≤130 km/h speed check, ≤2.5 km from corridor) expire after 15 min."
+                            } else {
+                                "On-device only — no cross-device backend URL is configured, so pings are NOT shared with other passengers yet. Configure an HTTPS backend in Settings."
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = c.textSecondary
                         )
+                        if (!sharingState.isCrossDeviceBackendConfigured) {
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = "Configure Backend in Settings →",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = c.accentText,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable(onClick = onOpenSettings)
+                                    .padding(vertical = 4.dp)
+                            )
+                        }
                         Spacer(Modifier.height(10.dp))
 
                         Text("Select line you are travelling on", style = MaterialTheme.typography.labelSmall, color = c.textMuted)
@@ -956,7 +974,11 @@ private fun ActiveTrainCard(
                 color = c.textMuted
             )
             Text(
-                text = "Now: ${train.currentStation.name}",
+                text = when {
+                    train.segmentProgress <= 0.12f -> "At ${train.previousStation.name}"
+                    train.segmentProgress >= 0.88f -> "Arriving ${train.nextStation.name}"
+                    else -> "${train.previousStation.code} → ${train.nextStation.code}"
+                },
                 style = MaterialTheme.typography.labelMedium,
                 color = c.textPrimary
             )
@@ -992,7 +1014,7 @@ private fun ActiveTrainCard(
             )
             Spacer(Modifier.width(8.dp))
             Text(
-                text = GeoUtils.formatTimestamp(train.lastUpdatedMs),
+                text = GeoUtils.formatTimeOnly(train.lastUpdatedMs),
                 style = MaterialTheme.typography.labelSmall,
                 color = c.textMuted
             )
