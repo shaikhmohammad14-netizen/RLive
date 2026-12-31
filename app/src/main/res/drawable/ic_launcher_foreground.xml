@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Safe-zone centered (approx 30..78) modern Mumbai EMU front silhouette + rails -->
+    <!-- Converging railway rails -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M43,66 L34,79 M65,66 L74,79"
+        android:strokeColor="#9AA4B2"
+        android:strokeLineCap="round"
+        android:strokeWidth="3.2" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M39,72.5 L69,72.5"
+        android:strokeColor="#5A6372"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.0" />
+    <!-- Train outer sleek shell -->
+    <path android:pathData="M41,30 C41,27.5 44.5,26 54,26 C63.5,26 67,27.5 67,30 L70.5,57 C71,61.8 67.6,65.5 62.8,65.5 L45.2,65.5 C40.4,65.5 37,61.8 37.5,57 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="54"
+                android:endY="66"
+                android:startX="54"
+                android:startY="26"
+                android:type="linear">
+                <item android:color="#FFFFFF" android:offset="0.0" />
+                <item android:color="#D6DCE5" android:offset="0.6" />
+                <item android:color="#9AA3B0" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Curved glass front visor -->
+    <path
+        android:fillColor="#161B24"
+        android:pathData="M43.2,35.5 C43.2,33.6 46,32.5 54,32.5 C62,32.5 64.8,33.6 64.8,35.5 L66,47.5 C66.1,49.2 64.7,50.5 63,50.5 L45,50.5 C43.3,50.5 41.9,49.2 42,47.5 Z" />
+    <!-- Diagonal glass reflection -->
+    <path
+        android:fillColor="#33FFFFFF"
+        android:pathData="M44.5,34.5 L51.5,34.5 L46,48.5 L43.5,48.5 Z" />
+    <!-- Twin LED headlights -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M45.5,57.5 m-2.6,0 a2.6,2.6 0 1,0 5.2,0 a2.6,2.6 0 1,0 -5.2,0" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M62.5,57.5 m-2.6,0 a2.6,2.6 0 1,0 5.2,0 a2.6,2.6 0 1,0 -5.2,0" />
+    <!-- Signature RLive blurple accent stripe & live indicator -->
+    <path
+        android:fillColor="#5865F2"
+        android:pathData="M49.5,56.2 L58.5,56.2 C59.3,56.2 60,56.9 60,57.7 C60,58.5 59.3,59.2 58.5,59.2 L49.5,59.2 C48.7,59.2 48,58.5 48,57.7 C48,56.9 48.7,56.2 49.5,56.2Z" />
+    <!-- Minimal pantograph diamond -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M48.5,26 L54,21.5 L59.5,26 M47,21.5 L61,21.5"
+        android:strokeColor="#DDE3EC"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="1.8" />
+</vector>

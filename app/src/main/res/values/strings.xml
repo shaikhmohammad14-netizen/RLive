@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">RLive</string>
+    <string name="app_tagline">Mumbai Rail &amp; Metro</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">Home</string>
+    <string name="nav_planner">Planner</string>
+    <string name="nav_live">Live</string>
+    <string name="nav_explore">Explore</string>
+
+    <!-- Common -->
+    <string name="search_station_hint">Search station or code…</string>
+    <string name="from_station">From</string>
+    <string name="to_station">To</string>
+    <string name="swap_stations">Swap stations</string>
+    <string name="plan_journey">Find Routes</string>
+    <string name="save">Save</string>
+    <string name="saved">Saved</string>
+    <string name="close">Close</string>
+    <string name="back">Back</string>
+    <string name="refresh">Refresh</string>
+    <string name="cancel">Cancel</string>
+    <string name="clear">Clear</string>
+    <string name="settings">Settings</string>
+    <string name="view_map">Open Map</string>
+    <string name="view_all">View all</string>
+    <string name="offline_ready">Offline Ready</string>
+
+    <!-- Status Badges -->
+    <string name="status_verified_live">Verified Live</string>
+    <string name="status_estimated">Estimated</string>
+    <string name="status_timetable_based">Timetable Based</string>
+    <string name="status_data_unavailable">Data Unavailable</string>
+
+    <!-- Home -->
+    <string name="home_greeting">Mumbai Commute</string>
+    <string name="quick_planner">Quick Journey</string>
+    <string name="favourite_stations">Favourite Stations</string>
+    <string name="recent_searches">Recent Searches</string>
+    <string name="local_lines">Local Railway</string>
+    <string name="metro_lines">Mumbai Metro</string>
+    <string name="service_info">Service &amp; Data Status</string>
+    <string name="quick_live">Live Tracking</string>
+    <string name="quick_planner_btn">Route Planner</string>
+    <string name="no_favourites">Tap the star on any station to pin it here for instant access.</string>
+    <string name="no_recent">Your recent station &amp; route searches will appear here.</string>
+
+    <!-- Planner -->
+    <string name="planner_title">Journey Planner</string>
+    <string name="route_options">Route Options</string>
+    <string name="select_origin_dest">Select both starting and destination stations to view real connections and timetable departures.</string>
+    <string name="no_route_found">No validated connection found between these stations.</string>
+    <string name="transfers">transfers</string>
+    <string name="direct">Direct</string>
+    <string name="estimated_fare">Estimated fare</string>
+    <string name="journey_details">Journey Details</string>
+    <string name="next_departures">Next Departures</string>
+    <string name="ac_only">AC Only</string>
+    <string name="all_trains">All Trains</string>
+    <string name="saved_journeys">Saved Journeys</string>
+
+    <!-- Live -->
+    <string name="live_title">Live Status</string>
+    <string name="live_honesty_notice">RLive never fabricates live train GPS positions. No public live-tracking API is currently provided by Central/Western Railway or Mumbai Metro. Suburban departures below come from official public timetables; passenger GPS tracks your own device location only.</string>
+    <string name="your_gps_location">Your Device Location (GPS/GNSS)</string>
+    <string name="grant_location">Enable Location</string>
+    <string name="submit_crowd_report">Share Voluntary Report</string>
+    <string name="cell_info_title">Cellular Tower Info</string>
+    <string name="cell_info_disclosure">Android restricts tower-level tracking depending on permissions, OS version, and hardware. RLive cannot guarantee tower-based train positions.</string>
+    <string name="crowd_reports">Community Observations</string>
+    <string name="no_crowd_reports">No recent voluntary crowd reports yet. Be the first to note crowding or delays on your line.</string>
+
+    <!-- Explore -->
+    <string name="explore_title">Explore Network</string>
+    <string name="interchange_hubs">Major Interchanges</string>
+    <string name="nearby_stations">Nearby Stations</string>
+    <string name="all_stations">All Stations</string>
+
+    <!-- Settings -->
+    <string name="settings_appearance">Appearance</string>
+    <string name="settings_theme">Visual Theme</string>
+    <string name="theme_light_glass">Liquid Glass Light</string>
+    <string name="theme_dark_glass">Liquid Glass Dark</string>
+    <string name="theme_discord_glass">Discord Dark Glass</string>
+    <string name="ambient_gradient">Ambient Gradient</string>
+    <string name="gradient_intensity">Gradient Intensity</string>
+    <string name="intensity_soft">Soft</string>
+    <string name="intensity_balanced">Balanced</string>
+    <string name="intensity_rich">Rich</string>
+    <string name="background_motion">Background Motion</string>
+    <string name="depth_3d">3D Depth</string>
+    <string name="depth_subtle">Subtle</string>
+    <string name="depth_balanced">Balanced</string>
+    <string name="depth_cinematic">Cinematic</string>
+    <string name="settings_application">Application</string>
+    <string name="language">Language</string>
+    <string name="notifications">Notifications</string>
+    <string name="location_permission">Location Permission</string>
+    <string name="offline_data">Offline Transit Data</string>
+    <string name="clear_recent">Clear Recent Searches</string>
+    <string name="about_rlive">About RLive &amp; Data Sources</string>
+    <string name="privacy_info">Privacy Information</string>
+</resources>

@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">RLive</string>
+    <string name="app_tagline">मुंबई रेल एवं मेट्रो</string>
+
+    <string name="nav_home">होम</string>
+    <string name="nav_planner">प्लानर</string>
+    <string name="nav_live">लाइव</string>
+    <string name="nav_explore">एक्सप्लोर</string>
+
+    <string name="search_station_hint">स्टेशन या कोड खोजें…</string>
+    <string name="from_station">से</string>
+    <string name="to_station">तक</string>
+    <string name="swap_stations">स्टेशन बदलें</string>
+    <string name="plan_journey">रूट खोजें</string>
+    <string name="save">सेव</string>
+    <string name="saved">सेव किया</string>
+    <string name="close">बंद करें</string>
+    <string name="back">पीछे</string>
+    <string name="refresh">रिफ्रेश</string>
+    <string name="cancel">रद्द करें</string>
+    <string name="clear">साफ़ करें</string>
+    <string name="settings">सेटिंग्स</string>
+    <string name="view_map">मैप खोलें</string>
+    <string name="view_all">सभी देखें</string>
+    <string name="offline_ready">ऑफ़लाइन तैयार</string>
+
+    <string name="status_verified_live">सत्यापित लाइव</string>
+    <string name="status_estimated">अनुमानित</string>
+    <string name="status_timetable_based">समयसारणी आधारित</string>
+    <string name="status_data_unavailable">डेटा उपलब्ध नहीं</string>
+
+    <string name="home_greeting">मुंबई सफ़र</string>
+    <string name="quick_planner">त्वरित यात्रा</string>
+    <string name="favourite_stations">पसंदीदा स्टेशन</string>
+    <string name="recent_searches">हाल की खोजें</string>
+    <string name="local_lines">लोकल रेलवे</string>
+    <string name="metro_lines">मुंबई मेट्रो</string>
+    <string name="service_info">सेवा एवं डेटा स्थिति</string>
+    <string name="quick_live">लाइव ट्रैकिंग</string>
+    <string name="quick_planner_btn">रूट प्लानर</string>
+    <string name="no_favourites">त्वरित पहुँच के लिए किसी भी स्टेशन पर स्टार दबाएँ।</string>
+    <string name="no_recent">आपकी हाल की खोजें यहाँ दिखाई देंगी।</string>
+
+    <string name="planner_title">यात्रा प्लानर</string>
+    <string name="route_options">रूट विकल्प</string>
+    <string name="select_origin_dest">सत्यापित रूट और समयसारणी देखने के लिए शुरुआती और गंतव्य स्टेशन चुनें।</string>
+    <string name="no_route_found">इन स्टेशनों के बीच कोई मान्य कनेक्शन नहीं मिला।</string>
+    <string name="transfers">बदलाव</string>
+    <string name="direct">सीधी ट्रेन</string>
+    <string name="estimated_fare">अनुमानित किराया</string>
+    <string name="journey_details">यात्रा विवरण</string>
+    <string name="next_departures">अगली ट्रेनें</string>
+    <string name="ac_only">केवल AC</string>
+    <string name="all_trains">सभी ट्रेनें</string>
+    <string name="saved_journeys">सेव की गई यात्राएँ</string>
+
+    <string name="live_title">लाइव स्थिति</string>
+    <string name="live_honesty_notice">RLive कभी भी नकली लाइव ट्रेन GPS लोकेशन नहीं दिखाता। मध्य/पश्चिम रेलवे या मुंबई मेट्रो से कोई सार्वजनिक लाइव API उपलब्ध नहीं है। उपनगरीय ट्रेन समय आधिकारिक सार्वजनिक समयसारणी पर आधारित हैं।</string>
+    <string name="your_gps_location">आपकी डिवाइस लोकेशन (GPS/GNSS)</string>
+    <string name="grant_location">लोकेशन अनुमति दें</string>
+    <string name="submit_crowd_report">स्वैच्छिक रिपोर्ट साझा करें</string>
+    <string name="cell_info_title">सेलुलर टावर जानकारी</string>
+    <string name="cell_info_disclosure">Android अनुमतियों और हार्डवेयर सीमाओं के कारण टावर-आधारित सटीक ट्रैकिंग की गारंटी नहीं दी जा सकती।</string>
+    <string name="crowd_reports">यात्री अवलोकन</string>
+    <string name="no_crowd_reports">अभी कोई हाल की यात्री रिपोर्ट उपलब्ध नहीं है।</string>
+
+    <string name="explore_title">नेटवर्क देखें</string>
+    <string name="interchange_hubs">प्रमुख इंटरचेंज</string>
+    <string name="nearby_stations">नज़दीकी स्टेशन</string>
+    <string name="all_stations">सभी स्टेशन</string>
+
+    <string name="settings_appearance">दिखावट</string>
+    <string name="settings_theme">विज़ुअल थीम</string>
+    <string name="theme_light_glass">लिक्विड ग्लास लाइट</string>
+    <string name="theme_dark_glass">लिक्विड ग्लास डार्क</string>
+    <string name="theme_discord_glass">डिस्कॉर्ड डार्क ग्लास</string>
+    <string name="ambient_gradient">एम्बिएंट ग्रेडिएंट</string>
+    <string name="gradient_intensity">ग्रेडिएंट तीव्रता</string>
+    <string name="intensity_soft">हल्का</string>
+    <string name="intensity_balanced">संतुलित</string>
+    <string name="intensity_rich">गहरा</string>
+    <string name="background_motion">बैकग्राउंड मोशन</string>
+    <string name="depth_3d">3D गहराई</string>
+    <string name="depth_subtle">सूक्ष्म</string>
+    <string name="depth_balanced">संतुलित</string>
+    <string name="depth_cinematic">सिनेमैटिक</string>
+    <string name="settings_application">ऐप</string>
+    <string name="language">भाषा</string>
+    <string name="notifications">सूचनाएँ</string>
+    <string name="location_permission">लोकेशन अनुमति</string>
+    <string name="offline_data">ऑफ़लाइन डेटा</string>
+    <string name="clear_recent">हाल की खोजें हटाएँ</string>
+    <string name="about_rlive">RLive और डेटा स्रोत</string>
+    <string name="privacy_info">गोपनीयता जानकारी</string>
+</resources>
